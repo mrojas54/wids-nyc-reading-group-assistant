@@ -5,6 +5,8 @@
 -- 1. Unindexed foreign keys (performance advisor, lint 0001). Without an index
 --    on the referencing column, deleting or re-keying a member scans the whole
 --    referencing table. Three FKs had no covering index in production.
+--    The members.vouched_by one restores 023's partial index, which
+--    production is missing.
 --
 -- 2. Nine FK-covering indexes already exist in production but were created
 --    outside this folder. A fresh replay of 001-039 lacked them, leaving
@@ -37,8 +39,27 @@
 BEGIN;
 
 -- 1. New FK-covering indexes.
+-- members.vouched_by: 023 defines idx_members_vouched_by as a partial index
+-- (WHERE vouched_by IS NOT NULL), but production never got it. Keep 023's
+-- definition, which still serves FK lookups (vouched_by = $1 implies NOT
+-- NULL). An index under that name that is invalid or defined differently is
+-- dropped first, so IF NOT EXISTS can never keep a wrong or broken one.
+DO $$
+DECLARE
+  expected CONSTANT text := 'CREATE INDEX idx_members_vouched_by ON public.members '
+    'USING btree (vouched_by) WHERE (vouched_by IS NOT NULL)';
+  cur record;
+BEGIN
+  SELECT i.indisvalid AND i.indisready AS ok, pg_get_indexdef(i.indexrelid) AS def
+    INTO cur
+    FROM pg_index i
+    WHERE i.indexrelid = to_regclass('public.idx_members_vouched_by');
+  IF FOUND AND NOT (cur.ok AND cur.def = expected) THEN
+    DROP INDEX public.idx_members_vouched_by;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS idx_members_vouched_by
-  ON public.members (vouched_by);
+  ON public.members (vouched_by) WHERE vouched_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_paper_companions_generated_by
   ON public.paper_companions (generated_by);
 CREATE INDEX IF NOT EXISTS idx_paper_socratic_turns_member_id
