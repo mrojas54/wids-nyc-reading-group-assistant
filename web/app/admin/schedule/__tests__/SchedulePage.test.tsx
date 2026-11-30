@@ -127,6 +127,46 @@ describe("SchedulePage", () => {
     expect(screen.getByText(/still need to go out/)).toBeInTheDocument();
   });
 
+  it("clears a field's error when that field is edited, and only then", async () => {
+    scheduleMeeting.mockResolvedValue({ ok: false, message: "Enter a location.", field: "location" });
+    render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("Enter a location.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "7:30 PM" } });
+    expect(screen.getByText("Enter a location.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Think Coffee" } });
+    expect(screen.queryByText("Enter a location.")).toBeNull();
+  });
+
+  it("keeps a blackout warning through time and venue edits until another evening is picked", async () => {
+    const message = "That evening falls in a blackout window.";
+    scheduleMeeting.mockResolvedValue({ ok: false, message, field: "day" });
+    render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "7:30 PM" } });
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Think Coffee" } });
+    expect(screen.getByText(message)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Tue, Oct 6:/ }));
+    expect(screen.queryByText(message)).toBeNull();
+  });
+
+  it("keeps a partial save's recovery message and locks the form", async () => {
+    const message = "Saved the date, but couldn't open RSVPs — check the event log.";
+    scheduleMeeting.mockResolvedValue({ ok: false, message, saved: true });
+    render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // The result can render a tick before the transition ends, while the
+    // button still reads "Scheduling…"; wait for the settled label.
+    expect(await screen.findByRole("button", { name: "Schedule and send invite" })).toBeDisabled();
+    expect(screen.getByLabelText("Start time")).toBeDisabled();
+    expect(screen.getByLabelText("Location")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Tue, Oct 6:/ }));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(scheduleMeeting).toHaveBeenCalledTimes(1);
+  });
+
   it("disables scheduling while the time is unparseable", () => {
     render(<SchedulePage {...props} />);
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "seven-ish" } });

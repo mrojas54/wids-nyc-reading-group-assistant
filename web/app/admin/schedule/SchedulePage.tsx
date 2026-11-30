@@ -24,6 +24,7 @@ import {
 } from "./actions";
 import { CalendarCard } from "./CalendarCard";
 import { DetailsCard, type DraftState } from "./DetailsCard";
+import { resultAfterEdit } from "@/lib/schedule/details";
 import { PaperHero } from "./PaperHero";
 import { clearDraft, DEFAULT_TIME, readDraft, writeDraft } from "./draft";
 
@@ -132,17 +133,22 @@ function Scheduler({
   function pick(day: string) {
     setSelectedDay(day);
     setDraftState("idle");
-    setResult(null);
+    setResult((r) => (r && !r.ok && !r.saved ? null : r));
   }
 
+  // An edit clears a failed booking's message only when it was about that
+  // field ("Enter a start time…"). A partial save's recovery message and an
+  // evening's blackout warning stay; see resultAfterEdit.
   function editTime(value: string) {
     setTime(value);
     setDraftState("idle");
+    setResult((r) => resultAfterEdit(r, "time"));
   }
 
   function editLocation(value: string) {
     setLocation(value);
     setDraftState("idle");
+    setResult((r) => resultAfterEdit(r, "location"));
   }
 
   function saveDraft() {
