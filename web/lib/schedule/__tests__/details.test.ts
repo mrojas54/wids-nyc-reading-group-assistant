@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { detailsView, inviteSentLine, type DetailsInput } from "../details";
+import { detailsView, inviteSentLine, resultAfterEdit, type DetailsInput, type ScheduleResult } from "../details";
 import type { ScheduleMeeting } from "../loadPoll";
 import { buildPoll, findCandidate } from "../poll";
 import { LEADER_ID, MEMBERS, OCT, RESPONSES } from "./fixture";
@@ -113,9 +113,26 @@ describe("detailsView", () => {
     expect(pending.saveDraftDisabled).toBe(true);
   });
 
-  it("hands back the booking once it went through", () => {
+  it("hands back the booking once it went through, and locks the form", () => {
     const booking = { ok: true as const, scheduledAt: "2026-10-15T23:00:00.000Z", inviteSent: true, total: 3 };
-    expect(detailsView(input({ result: booking })).scheduled).toBe(booking);
+    const v = detailsView(input({ result: booking }));
+    expect(v.scheduled).toBe(booking);
+    expect(v.locked).toBe(true);
+  });
+
+  it("locks the form after a partial save but keeps its message in the footer", () => {
+    const v = detailsView(
+      input({ result: { ok: false, message: "Saved the date, but couldn't open RSVPs — check the event log.", saved: true } }),
+    );
+    expect(v.scheduled).toBeNull();
+    expect(v.locked).toBe(true);
+    expect(v.errors).toEqual(["Saved the date, but couldn't open RSVPs — check the event log."]);
+    expect(v.scheduleDisabled).toBe(true);
+    expect(v.saveDraftDisabled).toBe(true);
+  });
+
+  it("leaves the form open after an ordinary failure", () => {
+    expect(detailsView(input({ result: { ok: false, message: "Nope." } })).locked).toBe(false);
   });
 });
 
@@ -124,5 +141,36 @@ describe("inviteSentLine", () => {
     expect(inviteSentLine(0)).toBe("There are no active members to invite yet.");
     expect(inviteSentLine(1)).toBe("The invite is on its way to the 1 active member.");
     expect(inviteSentLine(10)).toBe("The invite is on its way to all 10 members.");
+  });
+});
+
+describe("resultAfterEdit", () => {
+  const timeError: ScheduleResult = { ok: false, message: "Enter a start time like 7:00 PM.", field: "time" };
+  const venueError: ScheduleResult = { ok: false, message: "Enter a location.", field: "location" };
+  const blackout: ScheduleResult = { ok: false, message: "That evening falls in a blackout window.", field: "day" };
+  const readFailed: ScheduleResult = { ok: false, message: "We couldn't read the poll — try again." };
+  const partial: ScheduleResult = { ok: false, message: "Saved the date, but couldn't read the roster for the invite.", saved: true };
+  const booked: ScheduleResult = { ok: true, scheduledAt: "2026-10-15T23:00:00.000Z", inviteSent: false, total: 10 };
+
+  it("clears an error only when the edit is to the field it names", () => {
+    expect(resultAfterEdit(timeError, "time")).toBeNull();
+    expect(resultAfterEdit(timeError, "location")).toBe(timeError);
+    expect(resultAfterEdit(venueError, "location")).toBeNull();
+    expect(resultAfterEdit(venueError, "time")).toBe(venueError);
+  });
+
+  it("keeps a blackout warning through time and venue edits", () => {
+    expect(resultAfterEdit(blackout, "time")).toBe(blackout);
+    expect(resultAfterEdit(blackout, "location")).toBe(blackout);
+    expect(resultAfterEdit(blackout, "day")).toBeNull();
+  });
+
+  it("keeps errors no edit can fix, partial saves and successes", () => {
+    expect(resultAfterEdit(readFailed, "time")).toBe(readFailed);
+    for (const field of ["day", "time", "location"] as const) {
+      expect(resultAfterEdit(partial, field)).toBe(partial);
+      expect(resultAfterEdit(booked, field)).toBe(booked);
+    }
+    expect(resultAfterEdit(null, "time")).toBeNull();
   });
 });

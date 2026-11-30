@@ -45,11 +45,11 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   if (!auth.ok) return auth;
 
   const day = parseDayKey(input.day) ? input.day : null;
-  if (!day) return { ok: false, message: "Pick an evening from the poll first." };
+  if (!day) return { ok: false, message: "Pick an evening from the poll first.", field: "day" };
   const time = parseTimeLabel(input.time);
-  if (!time) return { ok: false, message: "Enter a start time like 7:00 PM." };
+  if (!time) return { ok: false, message: "Enter a start time like 7:00 PM.", field: "time" };
   const location = input.location.trim();
-  if (!location) return { ok: false, message: "Enter a location." };
+  if (!location) return { ok: false, message: "Enter a location.", field: "location" };
 
   const svc = createSupabaseServiceClient();
 
@@ -75,9 +75,9 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   if (availabilityRes.error) return { ok: false, message: "We couldn't read the poll — try again." };
   if (blackoutRes.error) return { ok: false, message: "We couldn't read the blackout windows — try again." };
   const inPoll = (availabilityRes.data ?? []).some((r) => nyDayKey(r.range_start) === day);
-  if (!inPoll) return { ok: false, message: "That evening isn't in the poll." };
+  if (!inPoll) return { ok: false, message: "That evening isn't in the poll.", field: "day" };
   if (isDayBlackedOut(day, blackoutRes.data ?? [])) {
-    return { ok: false, message: "That evening falls in a blackout window." };
+    return { ok: false, message: "That evening falls in a blackout window.", field: "day" };
   }
 
   const scheduledAt = nyDayAtTime(day, time.hour, time.minute);
@@ -108,7 +108,7 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     await logServerAction("scheduleMeeting", "failure", `meeting ${meeting.id}: roster`, rosterError.message, {
       actor: auth.actor,
     });
-    return { ok: false, message: "Saved the date, but couldn't read the roster for the invite." };
+    return { ok: false, message: "Saved the date, but couldn't read the roster for the invite.", saved: true };
   }
   const members = roster ?? [];
   if (members.length > 0) {
@@ -124,7 +124,7 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
         attendanceError.message,
         { actor: auth.actor },
       );
-      return { ok: false, message: "Saved the date, but couldn't open RSVPs — check the event log." };
+      return { ok: false, message: "Saved the date, but couldn't open RSVPs — check the event log.", saved: true };
     }
   }
 

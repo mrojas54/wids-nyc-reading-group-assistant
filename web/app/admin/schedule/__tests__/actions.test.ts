@@ -82,12 +82,12 @@ describe("scheduleMeeting", () => {
   });
 
   it.each([
-    [{ day: "Oct 15" }, "Pick an evening from the poll first."],
-    [{ time: "evening" }, "Enter a start time like 7:00 PM."],
-    [{ location: "   " }, "Enter a location."],
-  ])("rejects bad input %o without a query", async (patch, message) => {
+    [{ day: "Oct 15" }, "Pick an evening from the poll first.", "day"],
+    [{ time: "evening" }, "Enter a start time like 7:00 PM.", "time"],
+    [{ location: "   " }, "Enter a location.", "location"],
+  ])("rejects bad input %o without a query", async (patch, message, field) => {
     const r = await scheduleMeeting({ ...INPUT, ...patch });
-    expect(r).toEqual({ ok: false, message });
+    expect(r).toEqual({ ok: false, message, field });
     expect(svc.queries).toHaveLength(0);
   });
 
@@ -136,7 +136,7 @@ describe("scheduleMeeting", () => {
     expect(queriesOn("meeting_attendance")).toHaveLength(0);
   });
 
-  it.each<[string, Overrides, string]>([
+  it.each<[string, Overrides, string | { message: string; field: "day" }]>([
     ["the meeting is missing", { meeting: ok(null) }, "We couldn't find that meeting."],
     ["the meeting read fails", { meeting: fail("boom") }, "We couldn't find that meeting."],
     [
@@ -159,7 +159,7 @@ describe("scheduleMeeting", () => {
     [
       "the evening is not in the poll",
       { availability: ok([{ range_start: "2026-10-16T22:00:00.000Z" }]) },
-      "That evening isn't in the poll.",
+      { message: "That evening isn't in the poll.", field: "day" },
     ],
     ["the poll read fails", { availability: fail("boom") }, "We couldn't read the poll — try again."],
     [
@@ -170,12 +170,12 @@ describe("scheduleMeeting", () => {
     [
       "the evening falls in a blackout",
       { blackouts: ok([{ range_start: "2026-10-15T21:00:00.000Z", range_end: "2026-10-16T03:00:00.000Z" }]) },
-      "That evening falls in a blackout window.",
+      { message: "That evening falls in a blackout window.", field: "day" },
     ],
-  ])("refuses when %s, without writing", async (_label, overrides, message) => {
+  ])("refuses when %s, without writing", async (_label, overrides, expected) => {
     setup(overrides);
     const r = await scheduleMeeting(INPUT);
-    expect(r).toEqual({ ok: false, message });
+    expect(r).toEqual({ ok: false, ...(typeof expected === "string" ? { message: expected } : expected) });
     expect(updateQuery()).toBeUndefined();
     expect(logServerAction).not.toHaveBeenCalled();
   });
@@ -188,24 +188,34 @@ describe("scheduleMeeting", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it.each<[string, Overrides, string, string]>([
-    ["the update fails", { update: fail("update died") }, "We couldn't save the meeting — try again.", "meeting 41"],
+  it.each<[string, Overrides, string, string, true | undefined]>([
+    [
+      "the update fails",
+      { update: fail("update died") },
+      "We couldn't save the meeting — try again.",
+      "meeting 41",
+      undefined,
+    ],
     [
       "the roster read fails",
       { roster: fail("roster died") },
       "Saved the date, but couldn't read the roster for the invite.",
       "meeting 41: roster",
+      true,
     ],
     [
       "the attendance upsert fails",
       { attendance: fail("upsert died") },
       "Saved the date, but couldn't open RSVPs — check the event log.",
       "meeting 41: attendance rows",
+      true,
     ],
-  ])("logs a failure row when %s", async (_label, overrides, message, summary) => {
+  ])("logs a failure row when %s", async (_label, overrides, message, summary, saved) => {
     setup(overrides);
     const r = await scheduleMeeting(INPUT);
-    expect(r).toEqual({ ok: false, message });
+    // Past the guarded update the date is saved: the message is recovery
+    // instructions, flagged so the page keeps it and locks the form.
+    expect(r).toEqual(saved ? { ok: false, message, saved } : { ok: false, message });
     expect(logServerAction).toHaveBeenCalledTimes(1);
     expect(logServerAction.mock.calls[0].slice(0, 3)).toEqual(["scheduleMeeting", "failure", summary]);
     expect(revalidatePath).not.toHaveBeenCalled();

@@ -68,7 +68,7 @@ export function DetailsCard({
             value={time}
             onChange={(e) => onTimeChange(e.target.value)}
             error={view.timeError ?? undefined}
-            disabled={!!scheduled}
+            disabled={view.locked}
             autoComplete="off"
           />
           <Input
@@ -76,7 +76,7 @@ export function DetailsCard({
             value={location}
             placeholder="Venue, e.g. Think Coffee, 4th Ave & 11th St"
             onChange={(e) => onLocationChange(e.target.value)}
-            disabled={!!scheduled}
+            disabled={view.locked}
             autoComplete="off"
           />
 
