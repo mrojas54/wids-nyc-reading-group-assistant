@@ -157,9 +157,11 @@ describe("SchedulePage", () => {
     render(<SchedulePage {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
+    // The result can render a tick before the transition ends, while the
+    // button still reads "Scheduling…"; wait for the settled label.
+    expect(await screen.findByRole("button", { name: "Schedule and send invite" })).toBeDisabled();
     expect(screen.getByLabelText("Start time")).toBeDisabled();
     expect(screen.getByLabelText("Location")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Schedule and send invite" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Tue, Oct 6:/ }));
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(scheduleMeeting).toHaveBeenCalledTimes(1);
