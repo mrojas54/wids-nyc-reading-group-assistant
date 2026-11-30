@@ -127,6 +127,20 @@ describe("SchedulePage", () => {
     expect(screen.getByText(/still need to go out/)).toBeInTheDocument();
   });
 
+  it("clears a failed booking's message once the operator edits the fields", async () => {
+    scheduleMeeting.mockResolvedValue({ ok: false, message: "That evening falls in a blackout window." });
+    render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("That evening falls in a blackout window.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "Think Coffee" } });
+    expect(screen.queryByText("That evening falls in a blackout window.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("That evening falls in a blackout window.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "7:30 PM" } });
+    expect(screen.queryByText("That evening falls in a blackout window.")).toBeNull();
+  });
+
   it("disables scheduling while the time is unparseable", () => {
     render(<SchedulePage {...props} />);
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "seven-ish" } });

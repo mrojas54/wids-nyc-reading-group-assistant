@@ -135,14 +135,19 @@ function Scheduler({
     setResult(null);
   }
 
+  // An edit answers a failed booking's message ("Enter a start time…"), so
+  // it clears it, like picking another evening does. Once a booking succeeds
+  // the fields are locked, so this never hides a success.
   function editTime(value: string) {
     setTime(value);
     setDraftState("idle");
+    setResult(null);
   }
 
   function editLocation(value: string) {
     setLocation(value);
     setDraftState("idle");
+    setResult(null);
   }
 
   function saveDraft() {

@@ -6,12 +6,11 @@
 import Link from "next/link";
 import { Banner, Button, Card, CardBody, CardFooter, CardHeader, Input } from "@/components/ui";
 import type { CandidateDay, Poll } from "@/lib/schedule/poll";
-import { formatDayShort, parseTimeLabel } from "@/lib/schedule/format";
 import { formatDateNY, formatTimeNY } from "@/lib/time";
 import type { ScheduleMeeting } from "@/lib/schedule/loadPoll";
-import type { ScheduleResult } from "./actions";
+import { detailsView, inviteSentLine, type DraftState, type ScheduleResult } from "@/lib/schedule/details";
 
-export type DraftState = "idle" | "saved" | "failed";
+export type { DraftState };
 
 export function DetailsCard({
   meeting,
@@ -40,12 +39,8 @@ export function DetailsCard({
   onSaveDraft: () => void;
   onSchedule: () => void;
 }) {
-  const timeParts = parseTimeLabel(time);
-  const leaderBusy = selected?.leader === "busy";
-  const leaderUnknown = meeting.leader_id != null && !poll.leaderAnswered;
-  const readyToBook = meeting.leader_id != null && meeting.paper != null;
-  const scheduled = result?.ok === true ? result : null;
-  const unanswered = poll.unansweredNames;
+  const view = detailsView({ meeting, poll, selected, time, location, draftState, result, pending });
+  const { scheduled } = view;
 
   return (
     <Card>
@@ -56,50 +51,23 @@ export function DetailsCard({
         <div className="details-stack">
           <div className="field-stack">
             <span className="eyebrow">Date</span>
-            <span className="date-big">
-              {selected ? formatDayShort(selected.day) : "Pick an evening"}
-            </span>
-            <span className="small">
-              {selected
-                ? `${selected.freeCount} of ${poll.answered} free` +
-                  (unanswered.length > 0
-                    ? ` · ${unanswered.length} ${unanswered.length === 1 ? "hasn’t" : "haven’t"} answered`
-                    : "")
-                : poll.candidates.length > 0
-                  ? "Tap an evening on the calendar."
-                  : "No one has answered the poll yet."}
-            </span>
+            <span className="date-big">{view.dateLabel}</span>
+            <span className="small">{view.summary}</span>
           </div>
 
-          {leaderBusy && poll.leaderName && (
-            <div className="note-wheat">
+          {view.notes.map((note) => (
+            <div className="note-wheat" key={note}>
               <span className="dot dot-warning" />
-              <span>
-                Heads up — {poll.leaderName}, who leads this paper, isn’t free that evening.
-              </span>
+              <span>{note}</span>
             </div>
-          )}
-          {leaderUnknown && meeting.leader_name && (
-            <div className="note-wheat">
-              <span className="dot dot-warning" />
-              <span>{meeting.leader_name}, who leads this paper, hasn’t answered the poll yet.</span>
-            </div>
-          )}
-          {!readyToBook && (
-            <div className="note-wheat">
-              <span className="dot dot-warning" />
-              <span>
-                Pick a leader and paper first — /wids-pick-leader and /wids-find-paper.
-              </span>
-            </div>
-          )}
+          ))}
 
           <Input
             label="Start time"
             hint="New York time"
             value={time}
             onChange={(e) => onTimeChange(e.target.value)}
-            error={time.trim() && !timeParts ? "Use a time like 7:00 PM." : undefined}
+            error={view.timeError ?? undefined}
             disabled={!!scheduled}
             autoComplete="off"
           />
@@ -116,7 +84,7 @@ export function DetailsCard({
             <span className="eyebrow">Who’s free</span>
             <WhoRow dot="dot-free" label="Free" names={selected?.freeNames ?? []} empty="No one yet" />
             <WhoRow dot="dot-busy" label="Not free" names={selected?.busyNames ?? []} empty="No one" />
-            <WhoRow dot="dot-warning" label="No answer" names={unanswered} empty="Everyone answered" />
+            <WhoRow dot="dot-warning" label="No answer" names={poll.unansweredNames} empty="Everyone answered" />
           </div>
         </div>
       </CardBody>
@@ -125,7 +93,7 @@ export function DetailsCard({
           <Banner tone="success" title="Scheduled">
             {formatDateNY(scheduled.scheduledAt)} · {formatTimeNY(scheduled.scheduledAt)}.{" "}
             {scheduled.inviteSent ? (
-              <>The invite is on its way to all {scheduled.total} members.</>
+              inviteSentLine(scheduled.total)
             ) : (
               <>
                 Meeting saved. The calendar invite and RSVP email still need to go out — we logged
@@ -135,21 +103,22 @@ export function DetailsCard({
           </Banner>
         ) : (
           <>
-            {result && !result.ok && <p className="footer-error">{result.message}</p>}
-            {draftState === "failed" && (
-              <p className="footer-error">Couldn’t save a draft in this browser.</p>
-            )}
+            {view.errors.map((message) => (
+              <p className="footer-error" key={message}>
+                {message}
+              </p>
+            ))}
             <div className="footer-actions">
-              <Button variant="ghost" onClick={onSaveDraft} disabled={pending || draftState === "saved"}>
-                {draftState === "saved" ? "Draft saved" : "Save draft"}
+              <Button variant="ghost" onClick={onSaveDraft} disabled={view.saveDraftDisabled}>
+                {view.saveDraftLabel}
               </Button>
               <Button
                 variant="primary"
                 iconRight="arrowRight"
                 onClick={onSchedule}
-                disabled={pending || !selected || !timeParts || !location.trim() || !readyToBook}
+                disabled={view.scheduleDisabled}
               >
-                {pending ? "Scheduling…" : "Schedule and send invite"}
+                {view.scheduleLabel}
               </Button>
             </div>
           </>

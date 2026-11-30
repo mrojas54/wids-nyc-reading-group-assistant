@@ -8,6 +8,7 @@ import { isDayBlackedOut } from "@/lib/blackout";
 import { nyDayAtTime, nyDayKey } from "@/lib/time";
 import { parseDayKey, parseTimeLabel } from "@/lib/schedule/format";
 import { createCalendarEventAndSendInvites } from "@/lib/schedule/invites";
+import type { ScheduleResult } from "@/lib/schedule/details";
 
 export type ScheduleInput = {
   meetingId: number;
@@ -18,16 +19,7 @@ export type ScheduleInput = {
   location: string;
 };
 
-export type ScheduleResult =
-  | {
-      ok: true;
-      scheduledAt: string;
-      /** False while createCalendarEventAndSendInvites is a stub. */
-      inviteSent: boolean;
-      /** Active members on the roster — who the invite goes (or will go) to. */
-      total: number;
-    }
-  | { ok: false; message: string };
+export type { ScheduleResult };
 
 async function gate(): Promise<{ ok: true; actor: string } | { ok: false; message: string }> {
   try {
