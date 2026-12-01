@@ -2,21 +2,14 @@
 
 ## Symptom and cause
 
-A full load of `/papers/40` could log React error #418 when the browser had
-saved quiz progress. The server rendered unanswered questions; the browser's
-first render added saved feedback and disabled answers. React replaced that
-part of the page because the HTML did not match.
+When the browser had saved quiz progress, a full load of `/papers/40` could log React error #418. The server rendered questions with no answers. In its first render, the browser added the saved feedback and disabled the answers. The HTML was not the same, so React replaced that part of the page.
 
-The shared `useLocalState` hook read localStorage in its state initializer.
-Its `typeof window` guard made server rendering safe to execute, but did not
-make the server and browser produce the same initial markup. Saved difficulty
-lenses, tutor conversations, and `useHintFlags` markers had the same problem.
+The shared `useLocalState` hook read localStorage in its state initializer. Its `typeof window` guard let the server render run safely. But the guard did not make the server and the browser make the same first markup. These items had the same problem:
+- saved difficulty lenses
+- tutor conversations
+- `useHintFlags` markers
 
-`useHydrated` now uses React's server snapshot during both server rendering and
-the first hydration render. The hooks expose their defaults during that phase,
-then expose the saved values. Persistence waits until hydration completes.
-The Socratic opener uses a functional update so an empty hydration placeholder
-cannot overwrite a saved conversation.
+Now `useHydrated` uses the React server snapshot during the server render and during the first hydration render. The hooks show their default values during that phase. After that phase, they show the saved values. The hooks do not save until hydration is complete. The Socratic opener uses a functional update. Because of this, an empty hydration placeholder cannot write over a saved conversation.
 
 See [React's server-rendering guidance for useSyncExternalStore](https://react.dev/reference/react/useSyncExternalStore#adding-support-for-server-rendering).
 
@@ -28,33 +21,36 @@ From `web/`:
 npm test -- components/paperpal/__tests__/hydration.test.tsx
 ```
 
-The tests server-render the real assessment and terminology components without
-`window`, then hydrate that HTML with saved browser state. They check that:
+The tests render the real assessment and terminology components on the server without `window`. Then they hydrate that HTML with saved browser state. The tests make sure that:
 
-- React reports no recoverable hydration errors and retains the server DOM.
-- Saved answers, preferences, hint markers, and tutor messages are restored.
-- Hydration does not write default answers or a new opener over saved progress.
-- Quiz interaction still works with empty, malformed, or unavailable storage.
+- React reports no recoverable hydration errors and keeps the server DOM.
+- The page shows the saved answers, preferences, hint markers, and tutor messages again.
+- Hydration does not write default answers or a new opener over the saved progress.
+- The quiz still works when storage is empty, malformed, or not available.
 
 ## Verification on November 6, 2026
 
-This bug predates [PR #227](https://github.com/mrojas54/wids-nyc-reading-group-assistant/pull/227).
-The same eight tests were run against its base commit,
-`39ed0da851660b2ab831fd01f3d72bfa62857a43`, using the same locked dependencies.
-All five saved-state cases failed with hydration mismatches; the three storage
-fallback cases passed. All eight pass with this fix.
+This bug was present before [PR #227](https://github.com/mrojas54/wids-nyc-reading-group-assistant/pull/227). We ran the same eight tests on the base commit of that PR, `39ed0da851660b2ab831fd01f3d72bfa62857a43`, with the same locked dependencies. The results were:
+- All five saved-state cases failed with hydration mismatches.
+- The three storage fallback cases passed.
 
-The final local checks passed: 521 web tests (one optional parity test skipped),
-576 Python tests, ESLint, TypeScript, Ruff, ty, the production build, and the
-dependency audit gate. The build used placeholder Supabase settings; it did not
-connect to the live database.
+With this fix, all eight tests pass.
 
-A temporary local Next.js page rendered the real dashboard, lens dropdown, and
-assessment with synthetic paper-40 data. After seeding a submitted answer,
-Expert lens, and one hint marker on the localhost origin, a full reload restored
-all three. The browser recorded no errors or warnings for that check. The
-temporary route was removed before the final build and is not part of the PR.
+These final local checks passed:
+- 521 web tests (one optional parity test skipped)
+- 576 Python tests
+- ESLint and TypeScript
+- Ruff and ty
+- the production build
+- the dependency audit gate
 
-This verifies the hydration fix locally. Production needs a separate read-only
-check after the fix is merged and deployed; this work did not change production
-data or the production deployment.
+The build used placeholder Supabase settings. It did not connect to the live database.
+
+A temporary local Next.js page rendered the real dashboard, lens dropdown, and assessment with synthetic paper-40 data. On the localhost origin, we saved three items:
+- a submitted answer
+- the Expert lens
+- one hint marker
+
+After a full reload, the page showed all three again. The browser recorded no errors or warnings for that check. We removed the temporary route before the final build. It is not part of the PR.
+
+This check verifies the hydration fix locally only. After the fix is merged and deployed, do a separate read-only check in production. This work did not change production data or the production deployment.

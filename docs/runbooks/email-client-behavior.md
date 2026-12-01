@@ -1,38 +1,28 @@
 # Email client behaviour — dated findings
 
-What mail clients actually do to our templates. This file exists because these
-claims were previously scattered through HTML head comments where they had no
-date, no message ID, and no method — and at least two of them were wrong for
-months before anyone checked.
+This file records what mail clients really do to our templates. Before this file, these claims were in HTML head comments. There, they had no date, no message ID, and no method. At least two of them were wrong for months before a person examined them.
 
-**The rule for every entry below: a date, the message ID it was verified
-against, and how it was verified.** An entry that cannot carry all three is
-`UNVERIFIED` and must be labelled so. Do not promote an entry to `VERIFIED`
-because it sounds right or because it has been in the tree a long time.
+**The rule for each entry below: give a date, the message ID that you used for the verification, and the method.** If an entry cannot have all three, label it `UNVERIFIED`. Do not change an entry to `VERIFIED` because it sounds correct or because it was in the tree for a long time.
 
 Status values:
 
 | Status | Meaning |
 |---|---|
-| `VERIFIED` | Read back from a delivered message, with the ID recorded. |
-| `REFUTED` | Was asserted somewhere, then tested and found false. |
-| `UNVERIFIED` | Inherited from a template comment with no evidence attached. Treat as a lead. Do not design around it without re-checking. |
+| `VERIFIED` | We read it from a delivered message and recorded the ID. |
+| `REFUTED` | A person said it was true. A test showed that it was false. |
+| `UNVERIFIED` | It came from a template comment with no evidence. Use it only as a lead. Do not design for it before you examine it again. |
 
-Message IDs are Gmail message IDs in `mirojas1524@gmail.com`, readable with the
-Gmail MCP `get_message`.
+The message IDs are Gmail message IDs in `mirojas1524@gmail.com`. You can read them with the Gmail MCP `get_message`.
 
 ---
 
 ## The mark-rendering regression
 
-The open investigation. See `HANDOFF.md` for the live state; this section is the
-evidence table only.
+This is the open investigation. For the live state, see `HANDOFF.md`. This section is only the table of evidence.
 
 ### Observation table
 
-Every row read back from the delivered message, not from a preview. The May 25
-and May 27 rows were additionally confirmed visually in the Gmail web UI from
-operator screenshots.
+We read each row from the delivered message, not from a preview. For the May 25 and May 27 rows, the operator also made screenshots of the Gmail web UI that show the result.
 
 | Date | Template | Recipient | Message ID | Mark | Profile |
 |---|---|---|---|---|---|
@@ -46,266 +36,190 @@ operator screenshots.
 
 ### `VERIFIED` 2026-07-27 — the loss is whole-document, not image-specific
 
-Method: compared full delivered bodies of `19e613bc6c209aa2` and
-`19e69fe626a5da4d` (mark present) against `19ee0c32df57e57a` (mark absent).
+Method: we compared the full delivered bodies of `19e613bc6c209aa2` and `19e69fe626a5da4d` (mark present) with `19ee0c32df57e57a` (mark absent).
 
-Mark-absent messages differ from mark-present ones in **four** ways at once, not
-one:
+The messages without the mark are different from the messages with the mark in **four** ways at the same time, not in one way:
 
 | Marker | Profile A (mark renders) | Profile B (mark absent) |
 |---|---|---|
 | `<img>` mark | present | absent |
-| `href` form | plain (`https://wids-nyc-…`) | rewritten through `google.com/url?q=…&source=gmail&ust=…&sa=E` |
-| `class` attributes | present, Gmail-namespaced `m_<id>…` | none at all |
+| `href` form | plain (`https://wids-nyc-…`) | changed to go through `google.com/url?q=…&source=gmail&ust=…&sa=E` |
+| `class` attributes | present, with Gmail namespaces `m_<id>…` | none |
 | hidden preheader `<div>` | present | absent |
 
-This matters because "the mark disappears" framed the problem far too narrowly.
-Whatever produces profile B degrades the entire document — it drops the `<style>`
-block (hence no classes to namespace), the preheader, and every `<img>`. Any fix
-aimed only at the image is aimed at one symptom of four.
+This is important. The description "the mark disappears" made the problem too narrow. The process that makes profile B damages the full document. It removes:
+- the `<style>` block (and so no classes get a namespace)
+- the preheader
+- each `<img>`
+
+A fix for the image only is a fix for one symptom of four.
 
 ### `VERIFIED` 2026-07-27 — the regression window is 2026-05-27 → 2026-06-19
 
-Method: fetched the 2026-06-19 `pre-meeting-reminder` batch (six sends,
-`19ee0c*`) and read the delivered body of `19ee0c32df57e57a`.
+Method: we got the `pre-meeting-reminder` batch of 2026-06-19 (six sends, `19ee0c*`) and read the delivered body of `19ee0c32df57e57a`.
 
-That send is profile B. It went to a real member — `asthashie@gmail.com`, the
-same recipient as the working 2026-05-25 send. The window between last-known-good
-and first-known-bad is therefore 24 days, not the two months previously recorded.
+That send is profile B. It went to a real member, `asthashie@gmail.com`. This is the same recipient as the send of 2026-05-25, which worked. Because of this, the time between the last good send and the first bad send is 24 days, not the two months that we recorded before.
 
 ### `VERIFIED` 2026-07-27 — recipient is not the variable
 
-The 2026-07-27 send to a real member (`19fa18c4cb061071`) lost the mark exactly
-like the sends to self. "It only breaks when you mail yourself" is ruled out.
+The send of 2026-07-27 to a real member (`19fa18c4cb061071`) lost the mark in the same way as the sends to self. Because of this, the idea "it breaks only when you send email to yourself" is false.
 
 ### `VERIFIED` 2026-07-27 — template design is not the variable
 
-2026-05-25 is the old white-card `availability-reminder` design; 2026-05-27 is
-`rsvp-confirmation`, in the current paper-note family. Both render. Four
-different templates fail.
+The 2026-05-25 send uses the old white-card `availability-reminder` design. The 2026-05-27 send is `rsvp-confirmation`, in the current paper-note family. The two show the mark. Four different templates fail.
 
 ### `VERIFIED` 2026-07-27 — `<img>` is stripped by tag, not by `src` scheme
 
-Method: MARK TEST `19fa1a54135fcf31` carried three variants in one message — `cid:`
-inline attachment, remote `https`, and a `data:` URI. All three `<img>` elements
-were absent from the delivered body; all three text labels survived.
+Method: the MARK TEST message `19fa1a54135fcf31` had three variants in one message:
+- a `cid:` inline attachment
+- a remote `https` URL
+- a `data:` URI
 
-**No `src` scheme rescues this.** Do not reach for `cid:` as a fix.
+The delivered body had none of the three `<img>` elements. All three text labels stayed.
+
+**No `src` scheme prevents this.** Do not use `cid:` as a fix.
 
 ### `VERIFIED` 2026-07-27 — a `cid:` part survives, orphaned
 
-Same message. The `cid:` PNG survived as a real MIME part (`image/png`,
-`mark-reader-96.png`, live `attachmentId`) but nothing in the body references it,
-so it lands as a bare paperclip attachment. That is worse than no mark: the
-recipient gets a stray file to wonder about.
+This finding uses the same message. The `cid:` PNG stayed as a real MIME part (`image/png`, `mark-reader-96.png`, live `attachmentId`). But no part of the body points to it, so it arrives as a separate paperclip attachment. This is worse than no mark, because the recipient gets an unexpected file.
 
 ### `VERIFIED` 2026-07-27 — the reader is not the one stripping images
 
-Control: a Zoom visitor-pass mail in the same mailbox, fetched the same way,
-comes back with both `<img src="cid:qrcode">` and a remote `https` `<img>`
-intact, plus its own doctype and `<style>`. The absence in our sends is not the
-Gmail MCP's parsing.
+Control: we read a Zoom visitor-pass email in the same mailbox in the same way. It kept `<img src="cid:qrcode">`, a remote `https` `<img>`, its own doctype, and its `<style>`. Because of this, the parser of the Gmail MCP does not cause the missing images in our sends.
 
 ### `VERIFIED` 2026-07-27 — the branding assets are live
 
-`mark-reader-96.png` → `200 image/png 2283b`; `mark-reader-192.png` →
-`200 image/png 5081b`. A 404 does not explain any of this.
+`mark-reader-96.png` → `200 image/png 2283b`. `mark-reader-192.png` → `200 image/png 5081b`. A 404 does not cause the problem.
 
 ### `VERIFIED` 2026-09-02 — profile B is produced at draft creation, by the Gmail MCP `create_draft` path
 
-**This closes the "why".** The stripping happens when the connector writes the
-draft, before any human opens it and before anything is sent. Calendar time
-and the compose window were never the variable.
+**This answers the question "why".** The connector removes the content when it writes the draft. This occurs before a person opens the draft and before a send. The date and the compose window were never the cause.
 
-Method: `create_draft` with `htmlBody` + `body` for `availability-reminder`
-(paper_pending state), then `get_draft` with `messageFormat: "RAW"` — that
-option exists on `get_draft` even though `get_message` lacks it — then
-base64url-decode and quoted-printable-decode the `raw` field. Draft
-`r-4555741430189389421`, message `1a0653edc864a7af`, to `annaagoha@gmail.com`.
-The operator independently confirmed the mark absent in the Gmail web UI for the
-same unsent draft (screenshot, 2026-09-02).
+Method:
+1. We called `create_draft` with `htmlBody` and `body` for `availability-reminder` (paper_pending state).
+2. We called `get_draft` with `messageFormat: "RAW"`. `get_draft` has this option, but `get_message` does not.
+3. We decoded the `raw` field from base64url and then from quoted-printable.
 
-Stored HTML part versus what was submitted:
+The draft was `r-4555741430189389421`, message `1a0653edc864a7af`, to `annaagoha@gmail.com`. The operator also made a screenshot of the same unsent draft in the Gmail web UI on 2026-09-02. It showed no mark.
 
-| Submitted | Stored |
+The stored HTML part compared with what we sent:
+
+| Sent | Stored |
 |---|---|
-| `<!doctype>`, `<html>`, `<head>`, `<title>`, `<meta>` | gone — body content only |
-| `<style>` block, `<!--[if mso]>` conditionals, VML button | gone |
-| every `<img>` (the mark) | gone — the `<td width="48">` cell is stored **empty** |
-| every inline `<svg>` (card icons) | gone — cells stored empty |
-| `class="…"`, `role="presentation"` | gone |
-| `href="https://wids-nyc-…"` | rewritten `https://www.google.com/url?q=…&source=gmail&ust=…&sa=E`, in the HTML **and** the plain-text part |
-| hidden preheader `<div>` | **kept**, minus `opacity` and `mso-hide` |
+| `<!doctype>`, `<html>`, `<head>`, `<title>`, `<meta>` | removed — only the body content stays |
+| `<style>` block, `<!--[if mso]>` conditionals, VML button | removed |
+| each `<img>` (the mark) | removed — the `<td width="48">` cell is stored **empty** |
+| each inline `<svg>` (card icons) | removed — the cells are stored empty |
+| `class="…"`, `role="presentation"` | removed |
+| `href="https://wids-nyc-…"` | changed to `https://www.google.com/url?q=…&source=gmail&ust=…&sa=E`, in the HTML **and** in the plain-text part |
+| hidden preheader `<div>` | **kept**, without `opacity` and `mso-hide` |
 | `bgcolor`, inline `style`, table layout, `&mdash;` text | kept |
 
-The MIME headers read `Received: from … by gmailapi.google.com with HTTPREST`.
+The MIME headers show `Received: from … by gmailapi.google.com with HTTPREST`.
 
-That is profile B minus the preheader. The preheader is present in the stored
-draft and absent in delivered profile-B mail, so one more pass (the composer's
-Send, or delivery) removes it — but the mark, the styles and the classes are
-already gone before that pass runs.
+This is profile B, but with the preheader. The stored draft has the preheader, and delivered profile-B mail does not. Because of this, one more step removes the preheader (the Send of the composer, or the delivery). But the mark, the styles, and the classes are already gone before that step.
 
 ### `VERIFIED` 2026-09-02 — `<img>` is dropped by tag, whatever the `src`, `cid:` with a real inline part included
 
-Draft `r-3749716002901602761`, message `1a0654f51096d7ee`, to self, subject
-"MARK TEST via create_draft — cid / data / https (do not send)". Three
-`<img>` in three labelled cells: `src="cid:mark.png"` with the PNG passed as
-`attachments[0].inline = true`; a `data:image/png;base64` URI; the live `https`
-URL. Stored HTML: all three cells empty, zero `<img>`. The PNG is stored as a
-real part — `Content-Disposition: inline; filename=mark.png`,
-`Content-ID: <ii_1a0654f4da2e9f73880>` — with nothing referencing it, exactly
-the orphaned-attachment shape seen in delivered mail on 2026-07-27.
+The draft was `r-3749716002901602761`, message `1a0654f51096d7ee`, to self, with the subject "MARK TEST via create_draft — cid / data / https (do not send)". It had three `<img>` in three labelled cells:
+- `src="cid:mark.png"`, with the PNG sent as `attachments[0].inline = true`
+- a `data:image/png;base64` URI
+- the live `https` URL
 
-Confirmed visually by the operator in the Gmail compose window (screenshot,
-2026-09-02): the three labels render with nothing beside them, and `mark.png
-(3K)` sits in the attachment tray as a plain file.
+In the stored HTML, all three cells are empty, with zero `<img>`. The PNG is stored as a real part (`Content-Disposition: inline; filename=mark.png`, `Content-ID: <ii_1a0654f4da2e9f73880>`), but nothing points to it. This is the same orphaned-attachment shape that we saw in delivered mail on 2026-07-27.
 
-Consequence: **no image the Gmail MCP writes into a draft reaches anyone.**
-Not the mark, not the card icons, not a QR code. Do not spend another cycle on
-`src` schemes, asset hosting, or template markup — none of them is the lever.
+The operator made a screenshot of the Gmail compose window on 2026-09-02. The three labels show with nothing next to them. `mark.png (3K)` shows in the attachment tray as a plain file.
+
+Result: **no image that the Gmail MCP writes into a draft gets to a recipient.** This includes the mark, the card icons, and QR codes. Do not spend more time on `src` schemes, asset hosting, or template markup. None of them can fix the problem.
 
 ### `VERIFIED` 2026-09-29 — `create_draft` keeps `bgcolor` and Unicode glyphs, drops `background-image`
 
-Method: `create_draft` with `htmlBody` + `body` for `meeting-thanks` (the
-template built for this path: no SVG, `bgcolor` on every tint), then
-`get_draft` `FULL_CONTENT`. Draft `r4948173521769847118`, message
-`1a0eb4c194106afb`, to two members (vibe_session #41 thanks).
+Method: we called `create_draft` with `htmlBody` and `body` for `meeting-thanks`. We made this template for this path: it has no SVG, and it has `bgcolor` on each tint. Then we called `get_draft` with `FULL_CONTENT`. The draft was `r4948173521769847118`, message `1a0eb4c194106afb`, to two members (vibe_session #41 thanks).
 
-Stored: every `bgcolor` attribute and its inline `background-color`, both
-magenta rules (one-cell tables), card `border` + `border-radius`, the `✦` and
-`●` glyphs, Charter/Geist font stacks, the preheader. Dropped:
-`background-image:radial-gradient(...)` and `background-size` on both the
-backdrop and the card — the dot grid is gone before Send. That is draft-time
-loss, which does not contradict the 2026-05-27 refutation above (that message
-was not drafted through this connector).
+The draft kept:
+- each `bgcolor` attribute and its inline `background-color`
+- the two magenta rules (one-cell tables)
+- the card `border` and `border-radius`
+- the `✦` and `●` glyphs
+- the Charter and Geist font stacks
+- the preheader
 
-Consequence: a template built on Unicode glyphs + `bgcolor` arrives intact
-apart from the mark and the dot grid. Flat cream is the connector-path look.
+The draft removed `background-image:radial-gradient(...)` and `background-size` on the backdrop and on the card. The dot grid is gone before Send. This loss occurs when the connector writes the draft. It does not contradict the refutation of 2026-05-27 below, because the connector did not write that message.
+
+Result: a template that uses Unicode glyphs and `bgcolor` arrives complete, except for the mark and the dot grid. Flat cream is the look of the connector path.
 
 ### `VERIFIED` 2026-09-02 — the date confound is broken; May's send path is the only unknown
 
-Every profile-B message in the table is consistent with having been drafted by
-this connector. The two profile-A messages (2026-05-25, 2026-05-27) rendered the
-mark, so whatever wrote them was not this path in its current form. That send
-path is unrecorded. The working explanation is that the drafting tool changed
-between 2026-05-27 and 2026-06-19, not Gmail. Only May's mechanism remains
-`UNVERIFIED`, and it no longer needs resolving to fix the problem.
+The connector can have made each profile-B message in the table. The two profile-A messages (2026-05-25 and 2026-05-27) showed the mark. Because of this, the tool that wrote them was not this path in its current form. Nobody recorded that send path. The best explanation is that the draft tool changed between 2026-05-27 and 2026-06-19, not Gmail. Only the mechanism of May stays `UNVERIFIED`. We do not need that answer to fix the problem.
 
 ### What this means for getting the mark back
 
-Three options, in order of preference:
+There are three options. The first is the best:
 
-1. **Build drafts as raw MIME through the Gmail REST API** — now
-   `scripts/gmail_raw_drafts.py`, documented in
-   [`gmail-raw-drafts.md`](gmail-raw-drafts.md). `drafts.create` with `raw`
-   stores MIME verbatim, so the stored draft carries the full template with the
-   mark as an inline `cid:` part. The operator still presses Send — the script
-   has no send path. **The one remaining experiment** is whether the compose
-   window re-sanitises a raw-MIME draft on Send; the runbook has the procedure
-   and the table for recording the outcome.
-2. **Paste the PNG into the compose window before Send.** Standard Gmail
-   behaviour keeps pasted inline images (`UNVERIFIED` here — check on one send).
-   Manual, per draft; a stopgap.
-3. **Ship the text wordmark and drop the empty 48px cell** in connector-drafted
-   mail, so the header sits flush instead of advertising a missing image. The
-   `WiDS NYC` / magenta rule / `AI READING GROUP` lockup survives intact.
+1. **Make drafts as raw MIME through the Gmail REST API.** This is now `scripts/gmail_raw_drafts.py`, documented in [`gmail-raw-drafts.md`](gmail-raw-drafts.md). `drafts.create` with `raw` keeps the MIME exactly. Because of this, the stored draft has the full template, with the mark as an inline `cid:` part. The operator still pushes Send, because the script has no send path. **One test remains:** does the compose window clean a raw-MIME draft again at Send? The runbook gives the procedure and a table to record the result.
+2. **Paste the PNG into the compose window before Send.** Usually, Gmail keeps pasted inline images (`UNVERIFIED` here; examine it on one send). You must do this manually for each draft. It is a temporary fix.
+3. **Use the text wordmark and remove the empty 48px cell** in mail that the connector drafts. Then the header does not show an empty space where an image is missing. The `WiDS NYC` / magenta rule / `AI READING GROUP` lockup stays complete.
 
-The 2026-09-02 reminder batch went out as option 3 without the cell removed.
+The reminder batch of 2026-09-02 went out with option 3, but the cell was not removed.
 
 ### `UNVERIFIED` 2026-07-27 — the staged experiment draft may have no HTML part
 
-Draft `r3011218909851369227` (`welcome-availability`, addressed to
-`mirojas1524@gmail.com`) is staged in `HANDOFF.md` as the vehicle for the
-decisive experiment. `list_drafts` with `DRAFT_VIEW_FULL` returned a
-`plaintextBody` and **no `htmlBody`** for it.
+`HANDOFF.md` names draft `r3011218909851369227` (`welcome-availability`, to `mirojas1524@gmail.com`) as the draft for the decisive test. For this draft, `list_drafts` with `DRAFT_VIEW_FULL` returned a `plaintextBody` and **no `htmlBody`**.
 
-Not conclusive: `list_drafts` may simply not serialise that field, and
-`get_thread` on the draft's thread (`19fa1c376c719b34`) returns
-`The caller does not have permission`, so it could not be cross-checked.
+This is not conclusive. Possibly `list_drafts` does not return that field. Also, `get_thread` on the thread of the draft (`19fa1c376c719b34`) returns `The caller does not have permission`, so we could not do a second check.
 
-Two details are worth flagging regardless. The returned `plaintextBody` is the
-hand-wrapped `.txt` twin, and its URLs are **already rewritten through
-`google.com/url?q=…&source=gmail`** — in a plain-text part, in an unsent draft.
-Whatever applies that rewrite therefore happens at or before draft creation, not
-at send.
+Two details are important in all cases. The `plaintextBody` is the hand-wrapped `.txt` version, and its URLs **already go through `google.com/url?q=…&source=gmail`**. This is in a plain-text part, in a draft that nobody sent. Because of this, the process that changes the URLs runs at draft creation or before it, not at Send.
 
-**Check before running the experiment:** confirm the draft actually carries an
-HTML part. If it does not, sending it proves nothing about HTML handling and the
-draft must be recreated with `create_draft`'s `htmlBody` parameter (which does
-exist — the tool supports it).
+**Before you do the test, make sure that the draft has an HTML part.** If it does not, a send of the draft proves nothing about HTML. Then make the draft again with the `htmlBody` parameter of `create_draft`. The tool has this parameter.
 
 ---
 
 ## Refuted claims
 
-Both of these sat in `welcome-availability.html`'s head comment and were
-believed for months. They are recorded here so nobody reintroduces them.
+The two claims below were in the head comment of `welcome-availability.html`, and people believed them for months. We record them here, so that nobody adds them again.
 
 ### `REFUTED` 2026-05-27 — "Gmail and Outlook strip the dotted-grid gradient"
 
-The claim was that an inline `background-image: radial-gradient(...)` is honoured
-by Apple Mail/iOS but stripped by Gmail and Outlook, falling back to flat cream.
+The claim was: Apple Mail and iOS show an inline `background-image: radial-gradient(...)`, but Gmail and Outlook remove it and show flat cream.
 
-False for Gmail web. Message `19e69fe626a5da4d` (`rsvp-confirmation`) uses the
-identical technique — `background-image:radial-gradient(circle,#ddd4be 1px,transparent 1px)`
-— and the operator's screenshot shows the dot grid rendering in the Gmail web UI.
-The delivered body retains the declaration verbatim.
+This is false for Gmail web. Message `19e69fe626a5da4d` (`rsvp-confirmation`) uses the same technique: `background-image:radial-gradient(circle,#ddd4be 1px,transparent 1px)`. The screenshot of the operator shows the dot grid in the Gmail web UI. The delivered body keeps the declaration exactly.
 
-Outlook was never tested. Untested is not the same as stripped.
+Nobody tested Outlook. "Not tested" does not mean "removed".
 
-**This claim was copied, in substance if not in wording.**
-`pre-meeting-reminder.html` drops the same dotted grid for the same stated
-reason — "clients strip background-images". An earlier pass searched the suite
-for the literal phrasing, found only `welcome-availability`, and concluded the
-claim had not spread. That conclusion was wrong: the search matched strings, not
-the belief. `pre-meeting-reminder`'s design deviation therefore rests on a
-refuted premise. The template has been annotated; reinstating its grid is design
-work and is deliberately not bundled into this investigation.
+**Other templates copied the meaning of this claim, but not its words.** `pre-meeting-reminder.html` removes the same dot grid for the same reason: "clients strip background-images". An earlier search looked for the exact words in the suite. It found only `welcome-availability`, and it concluded that the claim did not spread. That conclusion was wrong. The search matched strings, not the belief.
 
-Lesson worth keeping: grepping for a wrong claim's wording does not find the
-places that acted on it.
+Because of this, the design change in `pre-meeting-reminder` uses a refuted reason. We added a note to the template. To add the grid again is design work, and we did not include it in this investigation on purpose.
+
+Lesson: a search for the words of a wrong claim does not find the places that acted on that claim.
 
 ### `REFUTED` 2026-07-27 — "a `cid:` inline attachment is the only thing that would reach the recipient"
 
-Written as "(untested here)". Now tested and false — see the MARK TEST entries
-above. All three schemes lose their `<img>` identically.
+The claim had the note "(untested here)". We tested it, and it is false. See the MARK TEST entries above. All three schemes lose their `<img>` in the same way.
 
 ---
 
 ## Composition rules that follow from the above
 
-These are the design constraints worth keeping. Each is only as good as the
-finding it rests on.
+These are the design limits to keep. Each rule is only as good as the finding that it uses.
 
 ### `UNVERIFIED` — every painted background needs a `bgcolor` attribute
 
-Inherited claim, no message ID recorded: Gmail's compose sanitiser drops
-`background-color` from inline styles while keeping HTML attributes, so a colour
-that lives only in CSS is lost to the recipient. Reported casualties before the
-attributes were added were the sage vouch avatar, both magenta rules, and every
-panel tint; the CTA survived because it already had `bgcolor`.
+This claim came from an earlier comment, with no message ID: the Gmail compose cleaner removes `background-color` from inline styles but keeps HTML attributes. Because of this, the recipient loses a color that is only in CSS. Before we added the attributes, these items lost their color:
+- the sage vouch avatar
+- the two magenta rules
+- each panel tint
 
-Partial corroboration: the 2026-07-26 send `19fa177127522805` rendered every
-background correctly, which is consistent with the attributes doing their job —
-but that is an absence of failure, not a controlled test.
+The CTA kept its color, because it already had `bgcolor`.
 
-Rule as applied today: inline `background-color` for radius/gradient-aware
-clients, `bgcolor` alongside it for the sanitiser, never one without the other. A
-colour bar therefore cannot be a bare styled `<div>`; it has to be a one-cell
-table so there is an attribute to hang the colour on.
+Partial support: the send of 2026-07-26 (`19fa177127522805`) showed all backgrounds correctly. This agrees with the attributes. But it shows only that no failure occurred. It is not a controlled test.
+
+The rule today: use inline `background-color` for clients that support radius and gradients. Put `bgcolor` next to it for the cleaner. Never use one without the other. Because of this, a color bar cannot be a plain styled `<div>`. It must be a one-cell table, so that it has an attribute for the color.
 
 ### `UNVERIFIED` — no inline SVG anywhere
 
-Inherited claim, no message ID recorded: Gmail removes `<svg>` outright rather
-than degrading it, so the Lucide glyphs the design handoff specifies rendered as
-nothing at all in a real Gmail draft. Outlook and Yahoo reported the same; only
-Apple Mail reliable.
+This claim came from an earlier comment, with no message ID: Gmail removes `<svg>` fully. Because of this, the Lucide glyphs from the design handoff showed nothing in a real Gmail draft. Reports said that Outlook and Yahoo did the same. Only Apple Mail was reliable.
 
-Rule as applied today: every icon is a hosted PNG or a Unicode character
-(`&#10003;` for the vouch check, `&#8594;` for CTA and companion arrows). If a
-future icon needs real artwork, host a PNG under `web/public/branding/` like the
-mark. Given the `<img>` finding above, note that a hosted PNG is not currently
-reaching profile-B recipients either.
+The rule today: each icon is a hosted PNG or a Unicode character (`&#10003;` for the vouch check, `&#8594;` for the CTA arrows and the companion arrows). If a new icon needs real artwork, host a PNG in `web/public/branding/`, like the mark. But because of the `<img>` finding above, a hosted PNG does not get to profile-B recipients now either.
 
 ---
 
@@ -313,25 +227,19 @@ reaching profile-B recipients either.
 
 ### `VERIFIED` 2026-07-27 — `scheduled_tasks/availability-chase.md` Step 5c is unfollowable
 
-It says "Send via Gmail MCP." The Gmail MCP exposes **no send tool of any kind** —
-`create_draft` and `update_draft` only. The step cannot be followed as written,
-and it contradicts `.claude/commands/wids-add-member.md:239`, which states the
-capability limit correctly.
+The step says "Send via Gmail MCP." The Gmail MCP has **no send tool**. It has only `create_draft` and `update_draft`. Because of this, nobody can do the step as written. It also contradicts `.claude/commands/wids-add-member.md:239`, which gives the correct limit.
 
-Consequence for this investigation: the runbook cannot be cited as evidence that
-any message was sent programmatically.
+Result for this investigation: the runbook is not evidence that a program sent a message.
 
 ---
 
 ## Blocked paths — do not burn time rediscovering these
 
-| Path | State as of 2026-07-27 |
+| Path | State on 2026-07-27 |
 |---|---|
-| Raw RFC822 via Gmail MCP | **Drafts: available** — `get_draft` accepts `messageFormat: "RAW"` and returns the base64url MIME (verified 2026-09-02, see above). Messages: still unavailable; `get_message` offers `MINIMAL` / `FULL_CONTENT` / `METADATA_ONLY` / `PLAIN_TEXT` only. |
-| Raw RFC822 via Composio | `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` with `format:"raw"` denied at the permission prompt; separately the gmail toolkit is **not linked** (`composio connections list` returns only `eventbrite`, `discord`, `firecrawl`, `supabase`, `github`). |
-| Sending anything programmatically | **Not permitted, independent of tooling.** The operator has ruled that nothing here sends email as them; everything member-facing is drafted for a human to send. Gmail MCP also has no send tool, and Composio catalogues `GMAIL_SEND_EMAIL` / `GMAIL_SEND_DRAFT` on an unlinked account — but treat those as incidental. Linking the account would not make sending allowed. See [`transactional-emails.md`](transactional-emails.md). |
-| `get_thread` on the staged draft's thread | `The caller does not have permission`. |
+| Raw RFC822 through the Gmail MCP | **Drafts: available.** `get_draft` accepts `messageFormat: "RAW"` and returns the base64url MIME (verified 2026-09-02, see above). Messages: still not available. `get_message` has only `MINIMAL`, `FULL_CONTENT`, `METADATA_ONLY`, and `PLAIN_TEXT`. |
+| Raw RFC822 through Composio | The permission prompt refused `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` with `format:"raw"`. Also, the gmail toolkit is **not linked** (`composio connections list` returns only `eventbrite`, `discord`, `firecrawl`, `supabase`, `github`). |
+| A program that sends email | **Not permitted, whatever the tools.** The operator's rule is that nothing here sends email as the operator. Every member message is a draft that a person sends. The Gmail MCP also has no send tool. Composio lists `GMAIL_SEND_EMAIL` and `GMAIL_SEND_DRAFT` on an account that is not linked, but these facts are not important. A link to the account would not make a send permitted. See [`transactional-emails.md`](transactional-emails.md). |
+| `get_thread` on the thread of the staged draft | `The caller does not have permission`. |
 
-Delivered messages are still read through the MCP's parsed body (that reader
-was controlled for — see the Zoom entry). Drafts can now be read raw, which is
-what settled the mechanism on 2026-09-02.
+We still read delivered messages through the parsed body of the MCP. We did a control test for that reader (see the Zoom entry). Now we can read drafts raw. That is how we found the mechanism on 2026-09-02.
