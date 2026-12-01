@@ -60,11 +60,11 @@ uv run python -m scripts.gmail_raw_drafts create \
 | `https` | The script does not change the HTML. The mark loads from Vercel when the reader opens the email. |
 | `none` | The script removes the mark `<img>`. The 48px cell stays. |
 
-`--dry-run DIR` writes `.eml` files and does not connect to Gmail. Open a file in a mail client to examine it. After a real run, you can also use `inspect`. The `.eml` files use the same name for each recipient as the body files of `reminder-manifest`. Because of this, a dry run of a manifest gives its output the same names as the manifest.
+`--dry-run DIR` writes `.eml` files and does not connect to Gmail. Open a file in a mail client to examine it. After a real run, you can also use `inspect`. For each recipient, the dry run writes `<stem>.eml`. The manifest uses `<stem>.html` and `<stem>.txt` for the same recipient. To pair a draft with its source files, match the part of the name before the extension.
 
 #### Retries and partial failures
 
-For a temporary failure (a transport error, 429, or 5xx), the script tries the Gmail call again three times, with a short random wait. `find_paper_suggest` uses the same policy. The script does not try again after a fixed refusal (a 4xx other than 429).
+For a temporary failure (a transport error, 429, or 5xx), the script makes a maximum of three attempts, including the first call. It waits a short random time between attempts. `find_paper_suggest` uses the same policy. The script does not try again after a fixed refusal (a 4xx other than 429).
 
 If a `batch` fails part of the way, the error gives three lists:
 1. the recipients that already have a draft

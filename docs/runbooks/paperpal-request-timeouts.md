@@ -5,7 +5,7 @@ Tutor requests and written-hint requests have one client deadline of 30 seconds.
 2. the fetch
 3. the read of the response body
 
-When the deadline ends, the client stops the request and releases the controls. This occurs also when a client never settles. If a tutor request fails, the tutor uses the existing scripted-probe fallback. If a hint request fails, the user can try again. When the user leaves the component, the component cancels its requests. When the user resets the tutor, the tutor cancels its current call.
+When the deadline ends, the UI stops its wait and releases the controls. The client also sends a cancel signal. A session lookup, a fetch, or a read of the response body that ignores the signal can stay pending. If a tutor request fails, the tutor uses the existing scripted-probe fallback. If a hint request fails, the user can try again. When the user leaves the component, the component cancels its requests. When the user resets the tutor, the tutor cancels its current call.
 
 The client sends its remaining time minus five seconds to the edge function. The server sets a maximum of 25 seconds on that time. This time includes the gate lookup. The server sends an AbortSignal through the Gemini fetch and the Claude fetch. An expired request does not start a provider call. A late tutor result cannot start a transcript insert. If an insert is already in progress, it gets the same signal.
 

@@ -49,7 +49,7 @@ You do not need to deploy or restart. The two enforcement points read the table 
 - **The scheduler** reads `blackout_periods` each time that `/wids-schedule-admin` or `/wids-schedule-reading-group` runs.
 - **The portal** reads the table each time that it renders `/availability` (the grey calendar). It also reads the table at each `submitAvailability` call (the server-side check).
 
-Because of this, after you add a period, the calendar shows it in grey at the next page load of the member. The server action refuses the period immediately.
+Because of this, after you add a period, the calendar shows it in grey at the next page load of the member. The server action immediately refuses an availability submission from a member if the submission includes a blocked date. This is also true when the member opened the calendar before you added the period.
 
 ## Manage periods
 
