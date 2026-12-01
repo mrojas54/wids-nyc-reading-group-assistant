@@ -237,7 +237,11 @@ If you do not have the content for a block, turn the block off. Do not invent co
 
 To find if a companion link resolves, query `paper_companions.payload` for that paper id. Do **not** use `web/content/papers/<id>.json`. That is the deprecated static-fixture path, and most live papers do not have a file there.
 
-`scripts/welcome_availability.py` makes the two bodies from one content object. Because of this, if you remove a block from the HTML, the plain-text version also loses that block. To see a preview, run:
+`scripts/welcome_availability.py` makes the HTML body and the plain-text body from one content object. The HTML template (`welcome-availability.html`) and the plain-text template (`welcome-availability.txt`) are separate files. Do not edit only the HTML template to remove a block. If you do, the plain-text email can keep the block, for example a broken companion link.
+
+To turn a block off, set its switch in `Blocks` on the `Content` object. One switch removes the block from the two bodies. For example, if the companion link does not resolve, use `Blocks(paper_card=False)`. This removes the paper card from the HTML email and from the plain-text email.
+
+To see a preview, run:
 
 ```bash
 uv run python -m scripts.welcome_availability
