@@ -1,13 +1,21 @@
 # WiDS NYC AI Reading Group Assistant
 
-Semi-autonomous workflow plus a member-facing portal for running the WiDS NYC AI reading group.
+This repo holds two parts. One part is a semi-autonomous workflow that runs the WiDS NYC AI reading group. The other part is a portal for the members.
 
 **Repo:** https://github.com/mrojas54/wids-nyc-reading-group-assistant
 
+_The text of this README uses Simplified Technical English (ASD-STE100)._
+
 ## Two surfaces
 
-- **Operator** — Claude Code slash commands (`/wids-bootstrap`, `/wids-meeting-start`, etc.) and scheduled background tasks. Drives the cycle: scheduling, paper picks, packet generation, calendar/email orchestration. Run from this repo.
-- **Member portal** — Next.js web app at [web/](web/), deployed on Vercel. Members sign in with a magic link to submit availability, RSVP, see status, and read per-paper companion pages. Replaces the Google Form once cut over.
+- **Operator:** Claude Code slash commands (`/wids-bootstrap`, `/wids-meeting-start`, and others) and scheduled background tasks. They control the cycle: the schedule, the paper selection, the packets, the calendar, and the email. Run them from this repo.
+- **Member portal:** a Next.js web app in [web/](web/). Vercel hosts it. Members sign in with a magic link. In the portal, a member can:
+  - send availability
+  - RSVP
+  - see the status
+  - read the companion page for each paper
+
+  The portal will replace the Google Form after the cut-over.
 
 ## Documentation
 
@@ -26,158 +34,258 @@ Semi-autonomous workflow plus a member-facing portal for running the WiDS NYC AI
 | Transactional emails | [docs/runbooks/transactional-emails.md](docs/runbooks/transactional-emails.md), [docs/runbooks/email-client-behavior.md](docs/runbooks/email-client-behavior.md) | [2026-06-12-email-quotes-design.md](docs/superpowers/specs/2026-06-12-email-quotes-design.md), [2026-06-18-pre-meeting-reminder-email-design.md](docs/superpowers/specs/2026-06-18-pre-meeting-reminder-email-design.md) | [2026-06-13-email-quotes.md](docs/superpowers/plans/2026-06-13-email-quotes.md), [2026-06-18-pre-meeting-reminder-email.md](docs/superpowers/plans/2026-06-18-pre-meeting-reminder-email.md) |
 | New-paper announcement | [scheduled_tasks/new-paper-announcement.md](scheduled_tasks/new-paper-announcement.md) | [2026-07-13-reading-group-email-and-prerequisites-design.md](docs/superpowers/specs/2026-07-13-reading-group-email-and-prerequisites-design.md) | [2026-07-13-reading-group-email-and-prerequisites.md](docs/superpowers/plans/2026-07-13-reading-group-email-and-prerequisites.md) |
 | Blackout periods | [docs/runbooks/blackout-periods.md](docs/runbooks/blackout-periods.md) | [2026-07-12-blackout-dates-design.md](docs/superpowers/specs/2026-07-12-blackout-dates-design.md) | [2026-07-12-blackout-dates.md](docs/superpowers/plans/2026-07-12-blackout-dates.md) |
-| SPECTER2 fallback trade-offs | [docs/fallback-playground.html](docs/fallback-playground.html) — standalone interactive explorer; open it in a browser, no build step | — | — |
+| SPECTER2 fallback trade-offs | [docs/fallback-playground.html](docs/fallback-playground.html): an interactive page. Open it in a browser. It needs no build step. | — | — |
 
 ## Prerequisites (one-time operator setup)
 
-Before running `/wids-bootstrap`, the operator must:
+Do these steps before you run `/wids-bootstrap`.
 
 ### 1. Supabase project
-- Sign up at https://supabase.com (free tier).
-- Create a new project (note the project URL and `service_role` key).
-- Apply every file in `migrations/` in numeric order — paste each into the Supabase SQL Editor, or use the Supabase MCP `apply_migration` tool (omit `BEGIN;` / `COMMIT;`). See [migrations/README.md](migrations/README.md) for what each migration does, the `ensure_rls` event-trigger gotcha, and the post-apply verification checklist. The live project is through `033` as of 2026-08-15.
+
+1. Sign up at https://supabase.com (free tier).
+2. Make a new project. Write down the project URL and the `service_role` key.
+3. Apply all the files in `migrations/` in numeric order. Use one of these two methods:
+   - Paste each file into the Supabase SQL Editor.
+   - Use the Supabase MCP `apply_migration` tool. Remove `BEGIN;` and `COMMIT;` first.
+
+[migrations/README.md](migrations/README.md) tells what each migration does. It also tells about the `ensure_rls` event-trigger problem and gives the checklist to use after you apply a migration. On 2026-08-15, the live project had all migrations through `033`.
 
 ### 2. Google Drive root folder
-- Create a folder in your Drive named `WiDS NYC AI Reading Group`.
-- Inside it, create a subfolder named `cycles`.
-- Note the root folder URL (you'll paste it during bootstrap).
+
+1. In your Drive, make a folder with the name `WiDS NYC AI Reading Group`.
+2. In that folder, make a subfolder with the name `cycles`.
+3. Write down the URL of the root folder. You must paste it during the bootstrap.
 
 ### 3. Claude Code MCPs
-Configure these MCPs in your Claude Code settings:
-- **Supabase MCP** — connects to the Postgres project; needs project URL + service_role key.
-- **Drive MCP** (already connected for most users) — for creating cycle subfolders and uploading PDFs.
-- **Gmail MCP** (already connected for most users) — for sending emails and creating drafts.
-- **Calendar MCP** (already connected for most users) — for creating Meet/in-person events.
+
+Set up these MCPs in your Claude Code settings:
+- **Supabase MCP:** connects to the Postgres project. It needs the project URL and the `service_role` key.
+- **Drive MCP:** makes cycle subfolders and uploads PDFs. Most users have it already.
+- **Gmail MCP:** sends email and makes drafts. Most users have it already.
+- **Calendar MCP:** makes Meet events and in-person events. Most users have it already.
 
 #### Destructive SQL guard
 
-This repo installs a Claude Code `PreToolUse` hook at [.claude/hooks/destructive-sql-guard.sh](.claude/hooks/destructive-sql-guard.sh), wired by [.claude/settings.json](.claude/settings.json). It inspects Bash commands and MCP SQL calls matching `mcp__.*__execute_sql` / `mcp__.*__apply_migration`.
+This repo installs a Claude Code `PreToolUse` hook at [.claude/hooks/destructive-sql-guard.sh](.claude/hooks/destructive-sql-guard.sh). [.claude/settings.json](.claude/settings.json) connects the hook. The hook examines Bash commands and the MCP SQL calls that match `mcp__.*__execute_sql` or `mcp__.*__apply_migration`.
 
-The guard blocks `DELETE`, `TRUNCATE`, and `DROP TABLE` / `DROP COLUMN` statements against production tables `members`, `meetings`, `papers`, `availability`, and `command_log` until the operator gives explicit confirmation for the exact statement. The safe workflow is:
+The guard stops these statements on the production tables `members`, `meetings`, `papers`, `availability`, and `command_log`:
+- `DELETE`
+- `TRUNCATE`
+- `DROP TABLE`
+- `DROP COLUMN`
 
-1. Paste the exact destructive SQL into chat.
-2. Run a `SELECT` preview showing the rows or objects that would be affected.
-3. Wait for an explicit affirmative (`yes`, `confirm`, or `proceed`) on that exact command.
-4. Re-run the destructive statement.
+The guard lets the statement run only after the operator confirms that exact statement. Use this safe procedure:
 
-Context such as "reset the cycle" or "I told members" is not enough. This README section is the policy Claude Code should follow.
+1. Paste the exact destructive SQL into the chat.
+2. Run a `SELECT` preview. The preview must show the rows or objects that the statement will change.
+3. Wait for a clear "yes" (`yes`, `confirm`, or `proceed`) for that exact command.
+4. Run the destructive statement again.
+
+A general statement such as "reset the cycle" or "I told members" is not sufficient. Claude Code must obey this section as the policy.
 
 ### 4. Custom skill
-The operator must have a `reading-group-guide` skill installed. The make-guide command invokes this skill; if it's not installed, `/wids-make-guide` will halt.
+
+The operator must install a `reading-group-guide` skill. The make-guide command uses this skill. If the skill is not installed, `/wids-make-guide` stops.
 
 ### 5. Scheduled-tasks MCP
-After running `/wids-bootstrap`, register the scheduled task prompts (output by bootstrap) via the scheduled-tasks MCP. See [scheduled_tasks/README.md](scheduled_tasks/README.md).
 
-Register these active task prompts (7): daily `pre-meeting-reminder`, `calendar-rsvp-sync`, `meeting-auto-advance`, `post-meeting-thanks`, `availability-chase`; weekly `cycle-keep-alive` (Mon) and `prune-paper-pdfs` (Sun). Keep `new-paper-announcement` available as an operator-triggered prompt, but do not put it on a recurring schedule. `leader-nudge` is **deprecated** — superseded by the Paper Pal companion flow; do not register.
+After you run `/wids-bootstrap`, register the scheduled task prompts with the scheduled-tasks MCP. The bootstrap gives these prompts. See [scheduled_tasks/README.md](scheduled_tasks/README.md).
 
-### 6. Vercel project (only needed once the member portal is ready to deploy)
-- Connect this GitHub repo to Vercel.
-- Set the **Root Directory** to `web` in project settings.
-- Add env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_GITHUB_REPO=mrojas54/wids-nyc-reading-group-assistant`.
-- For `/admin/suggest` SPECTER2 fallback, also add `SPECTER2_MODEL_BLOB_URL` and `BLOB_READ_WRITE_TOKEN` from Vercel Blob. `S2_API_KEY` is optional; when unset, suggest calls Semantic Scholar unauthenticated and falls back to WASM on rate limits.
-- In Supabase → Authentication → URL Configuration, add `<vercel-url>/auth/callback` to the allowed redirect list.
-- See [web/README.md](web/README.md) for full deployment notes.
+Register these 7 active task prompts:
+
+| Task | Schedule |
+|---|---|
+| `pre-meeting-reminder` | daily |
+| `calendar-rsvp-sync` | daily |
+| `meeting-auto-advance` | daily |
+| `post-meeting-thanks` | daily |
+| `availability-chase` | daily |
+| `cycle-keep-alive` | weekly, Monday |
+| `prune-paper-pdfs` | weekly, Sunday |
+
+Keep `new-paper-announcement` as a prompt that the operator starts. Do not put it on a schedule.
+
+Do not register `leader-nudge`. It is **deprecated**. The Paper Pal companion flow replaces it.
+
+### 6. Vercel project
+
+Do this step only when the member portal is ready to deploy.
+
+1. Connect this GitHub repo to Vercel.
+2. In the project settings, set the **Root Directory** to `web`.
+3. Add these environment variables:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `NEXT_PUBLIC_SITE_URL`
+   - `NEXT_PUBLIC_GITHUB_REPO=mrojas54/wids-nyc-reading-group-assistant`
+4. For the SPECTER2 fallback in `/admin/suggest`, also add `SPECTER2_MODEL_BLOB_URL` and `BLOB_READ_WRITE_TOKEN` from Vercel Blob.
+5. In Supabase, go to Authentication → URL Configuration. Add `<vercel-url>/auth/callback` to the list of allowed redirects.
+
+Note: `S2_API_KEY` is optional. If it has no value, the suggest feature calls Semantic Scholar without authentication. When Semantic Scholar sets a rate limit, the feature uses the WASM fallback.
+
+For all the deployment notes, see [web/README.md](web/README.md).
 
 ### 7. Custom SMTP for magic-link auth
 
-Supabase's built-in SMTP is rate-limited to ~2 emails/hour, which
-throttles members during sign-in bursts. Before going live with the
-member portal, configure **Resend** as a custom SMTP provider using
-a Cloudflare-registered domain.
+The built-in SMTP of Supabase sends a maximum of about 2 emails each hour. When many members sign in at the same time, this limit stops some of them. Before the member portal goes live, set up **Resend** as a custom SMTP provider. Use a domain that you registered at Cloudflare.
 
-See the step-by-step runbook: [`docs/runbooks/smtp-auth-setup.md`](docs/runbooks/smtp-auth-setup.md)
+For the procedure, see the runbook: [`docs/runbooks/smtp-auth-setup.md`](docs/runbooks/smtp-auth-setup.md)
 
-One-time cost: ~$10/year for the `.org` domain. Resend's free tier
-(3,000 emails/month, 100/day) covers this group's volume.
+The `.org` domain costs about $10 each year. The free tier of Resend (3,000 emails each month, 100 each day) is sufficient for this group.
 
 ## Running
 
-Once prerequisites are met, run `/wids-bootstrap` in Claude Code from this directory.
+When you complete the prerequisites, run `/wids-bootstrap` in Claude Code from this directory.
 
 ## Operator handbook
 
-### What you'll do per cycle (~5 commands, spread over 4 weeks)
+### Your tasks in each cycle (about 5 commands in 4 weeks)
 
-1. **Week 4** (after last reading group): `/wids-meeting-start admin` — kicks off planning, sends Form 1.
-2. **Week 5** (ongoing): periodically export the Form 1 responses CSV from Google Forms and upload to `<drive_root>/cycles/<cycle_label>/admin-form-responses.csv`. The `process-form` scheduled task ingests new rows daily — no command needed. (Note: once the member portal cuts over, this CSV step disappears — members submit availability directly in the portal.)
-3. **Week 5–6**: `/wids-schedule-admin` — picks the admin meeting date.
-4. **Week 6** (during/after the admin meeting):
-   - `/wids-pick-leader` — algorithm picks; you confirm or override.
-   - `/wids-meeting-start reading_group` — sends Form 2.
-5. **Week 7**:
-   - Periodically export Form 2 responses to `<drive_root>/cycles/<cycle_label>/rg-form-responses.csv`. (Same passive ingestion via `process-form`. Also retired once the portal cuts over.)
-   - `/wids-schedule-reading-group` — picks the reading group date with venue.
-6. **Optional anytime**: `/wids-status` — read-only dashboard showing exactly where you are.
-7. **Optional anytime**: `/wids-add-member <name> | <email> | [phone] | [whatsapp] | [vouched-by]` — someone asks to join between cycles. Inserts the member (email lowercased, phone normalized to E.164, optional `vouched_by` FK), then creates a Gmail **draft** of the welcome-and-availability email for whatever meeting is in `prep`. You open that draft in Gmail and send it yourself — the command cannot send. See [Adding a member mid-cycle](#adding-a-member-mid-cycle) and [docs/welcome-availability-flow.md](docs/welcome-availability-flow.md).
+1. **Week 4** (after the last reading group): run `/wids-meeting-start admin`. This command starts the planning and sends Form 1.
+2. **Week 5** (continuous): from time to time, export the Form 1 responses CSV from Google Forms. Upload it to `<drive_root>/cycles/<cycle_label>/admin-form-responses.csv`. Each day, the `process-form` scheduled task reads the new rows. You do not need a command.
+   Note: after the member portal cut-over, you will not do this CSV step. Members will send their availability in the portal.
+3. **Week 5–6:** run `/wids-schedule-admin`. This command selects the date of the admin meeting.
+4. **Week 6** (during or after the admin meeting):
+   - Run `/wids-pick-leader`. The algorithm selects a leader. You accept the selection or change it.
+   - Run `/wids-meeting-start reading_group`. This command sends Form 2.
+5. **Week 7:**
+   - From time to time, export the Form 2 responses to `<drive_root>/cycles/<cycle_label>/rg-form-responses.csv`. `process-form` reads them in the same way. This step also stops after the portal cut-over.
+   - Run `/wids-schedule-reading-group`. This command selects the date and the venue of the reading group.
+6. **At any time (optional):** run `/wids-status`. This read-only dashboard shows the state of the cycle.
+7. **At any time (optional):** run `/wids-add-member <name> | <email> | [phone] | [whatsapp] | [vouched-by]` when a person asks to join between cycles. The command:
+   1. Adds the member. It changes the email to lowercase and the phone number to E.164. It can also set the optional `vouched_by` FK.
+   2. Makes a Gmail **draft** of the welcome-and-availability email for the meeting that is in `prep`.
 
-The leader (a different person each cycle) handles `/wids-find-paper` and then generates the **Paper Pal companion** for the paper via the portal's operator surface at `/new` (signed in as a member with `role='operator'`, or as the meeting leader). Once the paper and leader are locked, the operator runs the manual [`new-paper-announcement`](scheduled_tasks/new-paper-announcement.md) prompt to create per-member Gmail drafts for review; it never auto-sends. `/new` uploads the paper PDF to the `papers-pdfs` Supabase Storage bucket and POSTs `/functions/v1/analyze-paper`, which streams a 5-stage progress SSE while it parses, calls the provider, and UPSERTs the synthesis into `paper_companions`. Paper Pal supersedes the previous `/wids-make-guide` + `/wids-make-companion` + `/wids-send-packets` chain — those slash commands remain as a fallback but the portal flow is the supported path. Members read the companion live at `/papers/<id>`; no PDF packet is mailed. The live project is through `033`. See [docs/paper-pal-portal.md](docs/paper-pal-portal.md) for the full member, leader, and ops workflow.
+   Open that draft in Gmail and send it yourself. The command cannot send email. See [Adding a member mid-cycle](#adding-a-member-mid-cycle) and [docs/welcome-availability-flow.md](docs/welcome-availability-flow.md).
+
+#### The leader and the Paper Pal companion
+
+The leader is a different person in each cycle. The leader:
+1. Runs `/wids-find-paper`.
+2. Makes the **Paper Pal companion** for the paper at `/new`, the operator page of the portal. To use this page, sign in as a member with `role='operator'`, or as the meeting leader.
+
+When the paper and the leader are final, the operator runs the manual [`new-paper-announcement`](scheduled_tasks/new-paper-announcement.md) prompt. This prompt makes a Gmail draft for each member, for review. It never sends email.
+
+The `/new` page does these steps:
+1. It uploads the PDF of the paper to the `papers-pdfs` Supabase Storage bucket.
+2. It sends a POST to `/functions/v1/analyze-paper`.
+3. This function parses the paper and calls the provider. During this work, it streams the progress of its 5 stages as SSE.
+4. The function UPSERTs the synthesis into `paper_companions`.
+
+Paper Pal replaces the old `/wids-make-guide` + `/wids-make-companion` + `/wids-send-packets` chain. These slash commands stay as a fallback, but the portal flow is the supported path. Members read the companion live at `/papers/<id>`. The operator does not send a PDF packet by email. The live project has all migrations through `033`. For the full workflow of the members, the leader, and the operations, see [docs/paper-pal-portal.md](docs/paper-pal-portal.md).
 
 ### Adding a member mid-cycle
 
-`/wids-add-member` covers the common case — someone meets you at an event and asks to join. It is the single-member counterpart to the bulk CSV import in `/wids-bootstrap` Step 5, plus the reminder half of `scheduled_tasks/availability-chase.md`. Full lifecycle, block toggles, and pitfalls: [docs/welcome-availability-flow.md](docs/welcome-availability-flow.md). Operational steps: [`.claude/commands/wids-add-member.md`](.claude/commands/wids-add-member.md).
+Use `/wids-add-member` for the usual case: a person meets you at an event and asks to join. The command does the work of two other parts, but for one member:
+- the bulk CSV import in Step 5 of `/wids-bootstrap`
+- the reminder part of `scheduled_tasks/availability-chase.md`
+
+For the full lifecycle, the block switches, and the problems to avoid, see [docs/welcome-availability-flow.md](docs/welcome-availability-flow.md). For the operation steps, see [`.claude/commands/wids-add-member.md`](.claude/commands/wids-add-member.md).
 
 ```
 /wids-add-member Ada Lovelace | ada@example.com | (212) 555-0143 | | Grace Hopper
 ```
 
-Four things it handles that are easy to get wrong by hand:
+The command does four things that are easy to do incorrectly by hand:
 
-- **Email is lowercased before insert.** `web/app/auth/callback/route.ts` links a sign-in to its member row with `.eq("email", user.email.toLowerCase())`. A row stored with any uppercase still receives a magic link and still signs in — but `auth_user_id` never links, so the member lands on a dashboard with no record and their availability writes fail RLS. This failure looks like "the portal is broken for one person."
-- **Phone is normalized to E.164.** `members_phone_e164_check` rejects `(212) 555-0143` outright. Ten digits get `+1`; anything ambiguous halts and asks rather than guessing a country code. It also asks whether the number is on WhatsApp instead of assuming — the roster is split roughly half and half.
-- **`vouched_by` is a member id, not a name string** (migration `023_members_vouched_by.sql`). The command resolves the optional voucher field to an existing `members.id` and stores the FK. That is what makes the vouch fact durable across re-sends.
-- **The send log claims the `availability-chase:meeting=<id>:member=<id>` idempotency key.** That is the same key the nightly chase dedupes on, so a member you just emailed personally doesn't get nudged again the next night. Write that row only after you confirm the draft actually left Gmail.
+- **It changes the email to lowercase before the insert.** `web/app/auth/callback/route.ts` finds the member row for a sign-in with `.eq("email", user.email.toLowerCase())`. If a row has an uppercase letter, the member still gets a magic link and can still sign in. But `auth_user_id` does not link. The member then sees a dashboard with no record, and RLS stops the availability writes. To the operator, the problem looks like "the portal is broken for one person."
+- **It changes the phone number to E.164.** `members_phone_e164_check` refuses `(212) 555-0143`. The command adds `+1` to a ten-digit number. If the number is not clear, the command stops and asks. It does not guess a country code. It also asks if the number is on WhatsApp. It does not assume, because about half of the roster uses WhatsApp.
+- **`vouched_by` is a member id, not a name** (migration `023_members_vouched_by.sql`). The command finds the `members.id` for the optional voucher field and keeps the FK. Because of this, the vouch stays correct when you send the email again.
+- **The send log records the `availability-chase:meeting=<id>:member=<id>` idempotency key.** The nightly chase uses the same key to find duplicates. Because of this, a member that you emailed personally does not get a second message the next night. Write that row only after you make sure that the draft went out from Gmail.
 
-The email is **drafted only** — and that is the standing rule for every member-facing message in this repo, not a quirk of this one command. **Nothing here sends email as the operator.** Open the draft in Gmail, send (or edit) it yourself, then tell the command it went so it can log the idempotency key. Do not expect a `reply send` hand-off.
+#### Email rule: draft only
 
-This is policy first and capability second. The Gmail MCP happens to expose `create_draft` and no send tool, but even if it did, these commands would still draft. Do not close the gap by wiring Gmail send scope, Composio's `GMAIL_SEND_EMAIL`, Resend, or SMTP — all reachable, none permitted. See [`docs/runbooks/transactional-emails.md`](docs/runbooks/transactional-emails.md).
+The command only makes a **draft** of the email. This is the rule for all member email in this repo. It is not special to this one command. **No part of this repo sends email as the operator.**
 
-One caveat on the MCP path: it strips every image, style and class when it writes the draft, so MCP-drafted mail never carries the WiDS mark (verified 2026-09-02, [`docs/runbooks/email-client-behavior.md`](docs/runbooks/email-client-behavior.md)). The drafting path that keeps the mark is [`scripts/gmail_raw_drafts.py`](scripts/gmail_raw_drafts.py), which writes raw MIME through the Gmail REST API under the operator's own OAuth and has no send call — setup in [`docs/runbooks/gmail-raw-drafts.md`](docs/runbooks/gmail-raw-drafts.md). Note that Google's narrowest draft-writing scope (`gmail.compose`) also permits sending; the script does not use that permission, and the rule above still stands.
+Do these steps:
+1. Open the draft in Gmail.
+2. Send the draft, or edit it and then send it.
+3. Tell the command that the email went out. The command then records the idempotency key.
 
-It renders `assets/emails/template/welcome-availability`, the welcome-and-vouch design ported from the Claude Design handoff. Unlike `availability-reminder` (written for a lapsed regular), this one is written for exactly this moment. It carries **six** optional per-send blocks (`vouch`, `meet_strip`, `availability`, `note`, `paper_card`, `quote`) — turn a block off rather than inventing content for it, particularly the paper card when the companion link doesn't resolve. To check whether a companion link resolves, query `paper_companions.payload` for that paper id — **not** `web/content/papers/<id>.json`, which is the deprecated static-fixture path and is absent for most live papers. Both bodies come from one content object via `scripts/welcome_availability.py`, so a block dropped from the HTML drops from the plain-text twin too. Preview with:
+Do not expect a `reply send` step.
+
+This rule is a policy first and a capability second. The Gmail MCP has `create_draft` but no send tool. If it had a send tool, these commands would still only make drafts. Do not add a send path. These send paths are available, but none of them is permitted:
+- the Gmail send scope
+- Composio's `GMAIL_SEND_EMAIL`
+- Resend
+- SMTP
+
+See [`docs/runbooks/transactional-emails.md`](docs/runbooks/transactional-emails.md).
+
+#### Limit of the MCP path
+
+When the MCP writes a draft, it removes all images, styles, and classes. Because of this, an email draft from the MCP never shows the WiDS mark. A test on 2026-09-02 showed this ([`docs/runbooks/email-client-behavior.md`](docs/runbooks/email-client-behavior.md)).
+
+To keep the mark, use [`scripts/gmail_raw_drafts.py`](scripts/gmail_raw_drafts.py). This script writes raw MIME through the Gmail REST API with the OAuth of the operator. It has no send call. For the setup, see [`docs/runbooks/gmail-raw-drafts.md`](docs/runbooks/gmail-raw-drafts.md).
+
+Note: the narrowest Google scope that writes drafts (`gmail.compose`) also lets a program send email. The script does not use that permission. The rule above stays in effect.
+
+#### The welcome template
+
+The command renders `assets/emails/template/welcome-availability`. This is the welcome-and-vouch design from the Claude Design handoff. The `availability-reminder` template is for a regular member who stopped coming. This template is for a new member who just asked to join.
+
+The template has **six** optional blocks for each send:
+- `vouch`
+- `meet_strip`
+- `availability`
+- `note`
+- `paper_card`
+- `quote`
+
+If you do not have the content for a block, turn the block off. Do not invent content. This is most important for the paper card when the companion link does not resolve.
+
+To find if a companion link resolves, query `paper_companions.payload` for that paper id. Do **not** use `web/content/papers/<id>.json`. That is the deprecated static-fixture path, and most live papers do not have a file there.
+
+`scripts/welcome_availability.py` makes the HTML body and the plain-text body from one content object. The HTML template (`welcome-availability.html`) and the plain-text template (`welcome-availability.txt`) are separate files. Do not edit only the HTML template to remove a block. If you do, the plain-text email can keep the block, for example a broken companion link.
+
+To turn a block off, set its switch in `Blocks` on the `Content` object. One switch removes the block from the two bodies. For example, if the companion link does not resolve, use `Blocks(paper_card=False)`. This removes the paper card from the HTML email and from the plain-text email.
+
+To see a preview, run:
 
 ```bash
 uv run python -m scripts.welcome_availability
 ```
 
-If no meeting is in `prep`, the command adds the member and stops there — they'll be picked up by the next `/wids-meeting-start`.
+If no meeting is in `prep`, the command adds the member and stops. The next `/wids-meeting-start` will include the member.
 
 ### When something goes wrong
 
-- **DB write failed** → check `/admin/logs` or query `command_log` for the `failure` row with the error message. Server-action failures from the portal are logged with `source='server_action'`. See [docs/admin-logs.md](docs/admin-logs.md) for filters, enrichment fields, and idempotency-key conventions.
-- **Dashboard / `/me/rsvps` looks empty but data should exist** → portal read accessors still return empty UI on PostgREST failure; they now also emit `{"event":"query_failed",…}` to **Vercel / `next dev` server logs** (not `command_log`). Search for that event before treating it as a real empty roster. See [web/README.md](web/README.md#runtime-query-failures-vs-empty-data).
-- **Form responses too low** → `availability-chase` will email you. Reply with what to do, or just nag your members on WhatsApp.
-- **Members can't submit certain dates, or the scheduler skips a window** → those dates fall inside a blackout period (the group is on break). To view, add, extend, or remove windows — and the `range_end`-is-exclusive gotcha — see [docs/runbooks/blackout-periods.md](docs/runbooks/blackout-periods.md).
-- **Leader has gone silent** → the Paper Pal companion flow handles leader follow-up. (The standalone `leader-nudge` task is deprecated; do not register it.)
-- **Calendar event got rescheduled by someone** → `calendar-rsvp-sync` syncs it back to the DB nightly.
-- **Paper Pal synthesis failed** → the `/new` upload page surfaces the error inline; inspect the Supabase Edge Function logs for `analyze-paper`. The leader retries by re-uploading the PDF at `/new?paperId=<id>`. (Legacy fallback only: if running the deprecated `/wids-make-guide` chain, a failure sets `meetings.status='guide_failed'` and is re-run manually.)
-- **Zotero bibliography push failed** → check the `command_log` failure row named `/wids-make-companion:zotero-push`, then run `/wids-zotero-retry <meeting-id>` after fixing credentials or metadata. See [docs/runbooks/zotero-bibliography.md](docs/runbooks/zotero-bibliography.md).
-- **CSV upload not picked up** → check `command_log` for the `process-form` rows. Verify CSV path matches the convention exactly. (Goes away post-portal-cutover.)
+- **A DB write failed:** look at `/admin/logs`, or query `command_log` for the `failure` row with the error message. The portal records the failures of server actions with `source='server_action'`. For the filters, the extra fields, and the idempotency-key conventions, see [docs/admin-logs.md](docs/admin-logs.md).
+- **The dashboard or `/me/rsvps` is empty, but data must exist:** when a PostgREST read fails, the portal still shows an empty page. It also writes `{"event":"query_failed",…}` to the **Vercel or `next dev` server logs** (not to `command_log`). Search for that event before you decide that the roster is empty. See [web/README.md](web/README.md#runtime-query-failures-vs-empty-data).
+- **There are too few form responses:** `availability-chase` sends you an email. Reply with your instructions, or send a reminder to your members on WhatsApp.
+- **Members cannot send some dates, or the scheduler does not use a period:** those dates are in a blackout period (the group is on break). To see, add, extend, or remove a period, see [docs/runbooks/blackout-periods.md](docs/runbooks/blackout-periods.md). That runbook also tells about the `range_end` problem: `range_end` is not included in the period.
+- **The leader does not reply:** the Paper Pal companion flow does the follow-up with the leader. The separate `leader-nudge` task is deprecated. Do not register it.
+- **A person moved the calendar event:** each night, `calendar-rsvp-sync` copies the change back to the DB.
+- **The Paper Pal synthesis failed:** the `/new` upload page shows the error. Examine the Supabase Edge Function logs for `analyze-paper`. To try again, the leader uploads the PDF again at `/new?paperId=<id>`. For the deprecated `/wids-make-guide` chain only: a failure sets `meetings.status='guide_failed'`, and you must run the chain again manually.
+- **The Zotero bibliography push failed:** find the `command_log` failure row with the name `/wids-make-companion:zotero-push`. Correct the credentials or the metadata. Then run `/wids-zotero-retry <meeting-id>`. See [docs/runbooks/zotero-bibliography.md](docs/runbooks/zotero-bibliography.md).
+- **The task did not read the CSV upload:** look in `command_log` for the `process-form` rows. Make sure that the CSV path agrees exactly with the convention. This problem will stop after the portal cut-over.
 
 ### Rolling backups
 
-Supabase free tier includes daily backups (7 days retention). For heavier insurance, periodically run:
+The free tier of Supabase makes a backup each day and keeps it for 7 days. For more protection, run these statements from time to time:
 ```sql
 COPY (SELECT * FROM members) TO STDOUT CSV HEADER;
 COPY (SELECT * FROM meetings) TO STDOUT CSV HEADER;
 -- ... etc per table
 ```
-and stash the dumps in your Drive folder.
+Keep the output files in your Drive folder.
 
 ### Going on vacation
 
-Cycle pauses during operator absence — `cycle-keep-alive` and `availability-chase` emails queue up for your return. V2 will support a backup operator.
+When the operator is away, the cycle stops. The `cycle-keep-alive` and `availability-chase` emails wait in a queue until you come back. V2 will let a second operator do the work.
 
 ### Smoke testing
 
-Run `/wids-simulate-cycle` against a separate Supabase project to walk through the full cycle without affecting production data. See [.claude/commands/wids-simulate-cycle.md](.claude/commands/wids-simulate-cycle.md) for prerequisites.
+To do a test of the full cycle without a change to the production data, run `/wids-simulate-cycle` on a separate Supabase project. For the prerequisites, see [.claude/commands/wids-simulate-cycle.md](.claude/commands/wids-simulate-cycle.md).
 
 ### V2 candidates
 
-See `docs/superpowers/specs/2026-05-03-wids-nyc-reading-group-design.md` for the full list. Top candidates:
+For the full list, see `docs/superpowers/specs/2026-05-03-wids-nyc-reading-group-design.md`. The top candidates are:
 - WhatsApp integration (Twilio)
-- Auto-generated meeting minutes from transcript
-- arxiv-sanity-style discovery beyond the shipped Zotero bibliography
-- Backup operator support
+- Meeting minutes that the system makes from the transcript
+- Paper discovery similar to arxiv-sanity, in addition to the Zotero bibliography that is available now
+- Support for a second operator
 
 ## Member portal local dev
 
@@ -189,20 +297,19 @@ npm ci
 npm run dev
 ```
 
-Opens http://localhost:3000. See [web/README.md](web/README.md).
+This opens http://localhost:3000. See [web/README.md](web/README.md).
 
 ## Python tooling
 
-The operator-side Python helpers under [scripts/](scripts/) (paper suggestion, Zotero
-push, arXiv taxonomy, email preview rendering) are managed with
-[uv](https://docs.astral.sh/uv/). Dependencies and tool config live in a single
-[pyproject.toml](pyproject.toml); the resolved set is pinned in the committed
-`uv.lock`. The project floor is **Python ≥3.13**, and CI runs
-`uv sync --frozen --python 3.13` — keep those two in lockstep.
+The operator Python helpers in [scripts/](scripts/) do these jobs:
+- paper suggestions
+- the Zotero push
+- the arXiv taxonomy
+- email preview renders
 
-Install `uv` first if `uv --version` is unavailable; use the
-[official installer](https://docs.astral.sh/uv/getting-started/installation/)
-and restart the shell so its install directory is on `PATH`.
+[uv](https://docs.astral.sh/uv/) manages these helpers. The dependencies and the tool settings are in one file, [pyproject.toml](pyproject.toml). The committed `uv.lock` pins the resolved set. The minimum version is **Python 3.13**. CI runs `uv sync --frozen --python 3.13`. Keep these two the same.
+
+If `uv --version` does not work, install `uv` first. Use the [official installer](https://docs.astral.sh/uv/getting-started/installation/). Then start the shell again, so that its install directory is on `PATH`.
 
 ```sh
 uv sync --python 3.13    # install the locked dependency set (creates .venv/)
@@ -211,29 +318,25 @@ uv run ruff check scripts tests
 uv run ty check          # type-check the scripts/ package
 ```
 
-`uv sync --frozen` asserts the lockfile is in sync with `pyproject.toml` and is what
-CI runs — re-run `uv lock` after changing a dependency so the lock stays current.
-The optional `ml` extra (`uv sync --extra ml`) pulls the heavy torch/transformers
-stack needed only by the SPECTER2 embedding scripts. Those three SPECTER2
-scripts and `.github/workflows/export-specter2.yml` stay on **`--python 3.11`**
-on purpose — on 3.13 uv's resolver can silently pick a wrong 2018 `optimum`
-namesake package. See [docs/admin-suggest.md](docs/admin-suggest.md)
-§ "Python and the ML stack".
+`uv sync --frozen` makes sure that the lockfile agrees with `pyproject.toml`. CI runs this command. After you change a dependency, run `uv lock` again to keep the lockfile current.
+
+The optional `ml` extra (`uv sync --extra ml`) installs the large torch and transformers packages. Only the SPECTER2 embedding scripts need them.
+
+Those three SPECTER2 scripts and `.github/workflows/export-specter2.yml` stay on **`--python 3.11`** on purpose. On 3.13, the uv resolver can select a wrong `optimum` package from 2018 that has the same name, and it does not show an error. See [docs/admin-suggest.md](docs/admin-suggest.md), section "Python and the ML stack".
 
 ### Shared script helpers
 
-Five small modules live under `scripts/` so operator tools do not fork policy:
+Five small modules in `scripts/` keep one policy for all operator tools:
 
 | Module | Role | Callers |
 |---|---|---|
-| [`scripts/env_file.py`](scripts/env_file.py) | Minimal `KEY=VALUE` reader for `web/.env.local` fallback (no interpolation) | `welcome_availability` / `generate_prerequisites` / `zotero_push` / `pilot_cli` |
-| [`scripts/paper_urls.py`](scripts/paper_urls.py) | One DOI-from-URL policy (path only; arXiv hosts → `None`) | `find_paper_suggest`, `paper_metadata` |
-| [`scripts/paper_metadata.py`](scripts/paper_metadata.py) | URL normalization plus arXiv / CrossRef / `citation_doi` / DB-fallback metadata lookup | `zotero_push` |
-| [`scripts/zotero_api.py`](scripts/zotero_api.py) | Zotero item and note payloads (`wids_paper_id` correlator in `extra`) and the pyzotero calls that send them | `zotero_push` |
-| [`scripts/vecmath.py`](scripts/vecmath.py) | One `cosine` (zero-norm → `0.0`, not `nan`) | ranking + SPECTER2 verify/export |
+| [`scripts/env_file.py`](scripts/env_file.py) | A small `KEY=VALUE` reader for the `web/.env.local` fallback (no interpolation) | `welcome_availability` / `generate_prerequisites` / `zotero_push` / `pilot_cli` |
+| [`scripts/paper_urls.py`](scripts/paper_urls.py) | One policy to get a DOI from a URL (path only; arXiv hosts give `None`) | `find_paper_suggest`, `paper_metadata` |
+| [`scripts/paper_metadata.py`](scripts/paper_metadata.py) | URL normalization, and metadata lookup from arXiv, CrossRef, `citation_doi`, or the DB | `zotero_push` |
+| [`scripts/zotero_api.py`](scripts/zotero_api.py) | Zotero item and note payloads (`wids_paper_id` correlator in `extra`), and the pyzotero calls that send them | `zotero_push` |
+| [`scripts/vecmath.py`](scripts/vecmath.py) | One `cosine` function (a zero norm gives `0.0`, not `nan`) | ranking, and SPECTER2 verify and export |
 
-Tests in `tests/shared_helpers_test.py` pin the import sites so a second local
-copy cannot creep back in.
+The tests in `tests/shared_helpers_test.py` check the import sites. Because of this, no person can add a second local copy of a helper.
 
 ## Repository layout
 
@@ -251,9 +354,9 @@ web/.nvmrc           Node version pin for the portal (22.23.4)
 pyproject.toml       Python deps + ruff/ty config (single source of truth)
 ```
 
-Deno for `supabase/functions/` is pinned in [`.dvmrc`](.dvmrc). CI
-(`denoland/setup-deno` with `deno-version-file`), `.cursor/install.sh`, and
-the Claude Code cloud hook (`.claude/hooks/session-start.sh`)
-all read that file so a Deno 3 release cannot silently diverge type-check
-between environments. Bump the pin deliberately; do not install "latest"
-in one place and a range in the other.
+[`.dvmrc`](.dvmrc) pins the Deno version for `supabase/functions/`. These three tools read that file:
+- CI (`denoland/setup-deno` with `deno-version-file`)
+- `.cursor/install.sh`
+- the Claude Code cloud hook (`.claude/hooks/session-start.sh`)
+
+Because of this, a Deno 3 release cannot change the type check in one environment only. Change the pin only on purpose. Do not install "latest" in one place and a version range in a different place.
