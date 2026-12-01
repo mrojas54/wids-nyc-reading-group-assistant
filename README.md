@@ -48,7 +48,7 @@ Do these steps before you run `/wids-bootstrap`.
    - Paste each file into the Supabase SQL Editor.
    - Use the Supabase MCP `apply_migration` tool. Remove `BEGIN;` and `COMMIT;` first.
 
-[migrations/README.md](migrations/README.md) tells what each migration does. It also tells about the `ensure_rls` event-trigger problem and gives the checklist to use after you apply a migration. On 2026-08-15, the live project had all migrations through `033`.
+[migrations/README.md](migrations/README.md) tells what each migration does. It also tells about the `ensure_rls` event-trigger problem and gives the checklist to use after you apply a migration. On 2026-11-30, the live project had all migrations through `040`. The status column in that file gives the date when each migration went live.
 
 ### 2. Google Drive root folder
 
@@ -173,7 +173,7 @@ The `/new` page does these steps:
 3. This function parses the paper and calls the provider. During this work, it streams the progress of its 5 stages as SSE.
 4. The function UPSERTs the synthesis into `paper_companions`.
 
-Paper Pal replaces the old `/wids-make-guide` + `/wids-make-companion` + `/wids-send-packets` chain. These slash commands stay as a fallback, but the portal flow is the supported path. Members read the companion live at `/papers/<id>`. The operator does not send a PDF packet by email. The live project has all migrations through `033`. For the full workflow of the members, the leader, and the operations, see [docs/paper-pal-portal.md](docs/paper-pal-portal.md).
+Paper Pal replaces the old `/wids-make-guide` + `/wids-make-companion` + `/wids-send-packets` chain. These slash commands stay as a fallback, but the portal flow is the supported path. Members read the companion live at `/papers/<id>`. The operator does not send a PDF packet by email. The live project has all migrations through `040`. For the full workflow of the members, the leader, and the operations, see [docs/paper-pal-portal.md](docs/paper-pal-portal.md).
 
 ### Adding a member mid-cycle
 
