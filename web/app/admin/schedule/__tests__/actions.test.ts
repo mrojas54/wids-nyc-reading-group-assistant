@@ -218,7 +218,11 @@ describe("scheduleMeeting", () => {
     expect(r).toEqual(saved ? { ok: false, message, saved } : { ok: false, message });
     expect(logServerAction).toHaveBeenCalledTimes(1);
     expect(logServerAction.mock.calls[0].slice(0, 3)).toEqual(["scheduleMeeting", "failure", summary]);
-    expect(revalidatePath).not.toHaveBeenCalled();
+    // A saved date must reach the dashboard and RSVP page even when a later
+    // step failed; a failed update saved nothing, so nothing is revalidated.
+    expect(revalidatePath.mock.calls.map((c) => c[0])).toEqual(
+      saved ? ["/dashboard", "/me/rsvps", "/admin/schedule"] : [],
+    );
   });
 });
 
