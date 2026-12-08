@@ -30,7 +30,7 @@ Next.js portal for the WiDS NYC AI Reading Group.
 ## Local dev
 
 1. Copy `.env.example` to `.env.local` and fill in values from Supabase project.
-2. Run `nvm install && nvm use` to install/select Node from [`.nvmrc`](.nvmrc) (`22.23.4`; package metadata allows `^22.23.4 || ^24.22.1 || ^26.12.1`).
+2. Run `nvm install && nvm use` to install/select Node from [`.nvmrc`](.nvmrc) (`24.23.0`; package metadata allows `^24.23.0 || ^26.12.1`).
 3. `npm ci`
 4. `npm run dev` — opens http://localhost:3000
 
@@ -203,11 +203,12 @@ see [../docs/admin-suggest.md](../docs/admin-suggest.md).
 ### Node.js security updates
 
 The [October 21, 2026 Node.js advisory](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases)
-is addressed by 22.23.4, 24.22.1, and 26.12.1. Local development and the
-primary CI job use `.nvmrc` (22.23.4); the CLI smoke job independently tests
-the minimum permitted release. The package engine range allows patched
-releases within those three major lines and excludes unpatched releases
-and end-of-life odd-numbered majors. Dependency versions remain locked.
+is addressed by 22.23.4, 24.22.1, and 26.12.1. Node 22 is no longer
+supported. Local development and the primary CI job use `.nvmrc` (24.23.0);
+the CLI smoke job independently tests the minimum permitted release. The
+package engine range (`^24.23.0 || ^26.12.1`) allows patched releases within
+the 24 and 26 major lines and excludes unpatched releases and end-of-life
+odd-numbered majors. Dependency versions remain locked.
 
 [Vercel selects a major version and manages minor/patch updates](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
 The package engine range can override the dashboard major; `.nvmrc` does
