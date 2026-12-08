@@ -292,7 +292,7 @@ For the full list, see `docs/superpowers/specs/2026-05-03-wids-nyc-reading-group
 ```sh
 cd web
 cp .env.example .env.local   # fill in values
-nvm install && nvm use       # install/select Node 22.23.4 from web/.nvmrc
+nvm install && nvm use       # install/select Node 24.23.0 from web/.nvmrc
 npm ci
 npm run dev
 ```
@@ -350,7 +350,7 @@ docs/                Guides, specs, and plans
 tests/               SQL smoke tests (RLS) + Python unit tests (pytest)
 web/                 Next.js member portal app
 .dvmrc               Deno version pin (CI + Cursor/Claude cloud agents; currently 2.9.5)
-web/.nvmrc           Node version pin for the portal (22.23.4)
+web/.nvmrc           Node version pin for the portal (24.23.0)
 pyproject.toml       Python deps + ruff/ty config (single source of truth)
 ```
 
