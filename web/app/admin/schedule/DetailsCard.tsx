@@ -3,12 +3,11 @@
 // The "Meeting details" card: the picked evening, warnings that block or
 // colour the booking, the time and venue fields, who's free, and the
 // save-draft / schedule actions.
-import Link from "next/link";
-import { Banner, Button, Card, CardBody, CardFooter, CardHeader, Input } from "@/components/ui";
+import { Button, Card, CardBody, CardFooter, CardHeader, Input } from "@/components/ui";
 import type { CandidateDay, Poll } from "@/lib/schedule/poll";
-import { formatDateNY, formatTimeNY } from "@/lib/time";
 import type { ScheduleMeeting } from "@/lib/schedule/loadPoll";
-import { detailsView, inviteSentLine, type DraftState, type ScheduleResult } from "@/lib/schedule/details";
+import { detailsView, type DraftState, type ScheduleResult } from "@/lib/schedule/details";
+import { BookedBanner } from "./BookingOutcome";
 
 export type { DraftState };
 
@@ -90,17 +89,7 @@ export function DetailsCard({
       </CardBody>
       <CardFooter>
         {scheduled ? (
-          <Banner tone="success" title="Scheduled">
-            {formatDateNY(scheduled.scheduledAt)} · {formatTimeNY(scheduled.scheduledAt)}.{" "}
-            {scheduled.inviteSent ? (
-              inviteSentLine(scheduled.total)
-            ) : (
-              <>
-                Meeting saved. The calendar invite and RSVP email still need to go out — we logged
-                it in the <Link href="/admin/logs">event log</Link>.
-              </>
-            )}
-          </Banner>
+          <BookedBanner booking={scheduled} />
         ) : (
           <>
             {view.errors.map((message) => (

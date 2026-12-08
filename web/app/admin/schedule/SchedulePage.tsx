@@ -26,6 +26,7 @@ import { CalendarCard } from "./CalendarCard";
 import { DetailsCard, type DraftState } from "./DetailsCard";
 import { resultAfterEdit } from "@/lib/schedule/details";
 import { PaperHero } from "./PaperHero";
+import { BookedBanner, PartialSaveBanner } from "./BookingOutcome";
 import { clearDraft, DEFAULT_TIME, readDraft, writeDraft } from "./draft";
 
 export type SchedulePageProps = {
@@ -43,6 +44,13 @@ export type SchedulePageProps = {
 };
 
 export function SchedulePage(props: SchedulePageProps) {
+  // A booking that saved the date (in full or in part) takes the meeting out
+  // of prep. The action then refreshes this page, the loader drops the
+  // meeting, and Scheduler unmounts with its state. The outcome lives here
+  // so the operator still sees it: the success, or the recovery steps.
+  const [outcome, setOutcome] = useState<SavedOutcome | null>(null);
+  const shown = outcome && outcome.meetingId !== props.meeting?.id ? outcome.result : null;
+
   return (
     <div className="sched">
       <header className="sched-header">
@@ -68,11 +76,19 @@ export function SchedulePage(props: SchedulePageProps) {
             event and email everyone the RSVP link.
           </p>
         </div>
-        {props.meeting ? <Scheduler {...props} meeting={props.meeting} /> : <NothingToSchedule />}
+        {shown && (shown.ok ? <BookedBanner booking={shown} /> : <PartialSaveBanner message={shown.message} />)}
+        {props.meeting ? (
+          <Scheduler {...props} meeting={props.meeting} onSaved={setOutcome} />
+        ) : (
+          <NothingToSchedule />
+        )}
       </main>
     </div>
   );
 }
+
+/** A booking result that saved the date, with the meeting it booked. */
+type SavedOutcome = { meetingId: number; result: ScheduleResult };
 
 function NothingToSchedule() {
   return (
@@ -98,7 +114,8 @@ function Scheduler({
   defaultLocation,
   pollClosesAt,
   todayKey,
-}: SchedulePageProps & { meeting: ScheduleMeeting }) {
+  onSaved,
+}: SchedulePageProps & { meeting: ScheduleMeeting; onSaved: (outcome: SavedOutcome) => void }) {
   const poll = useMemo(
     () => buildPoll({ members, responses, leaderId: meeting.leader_id, excludedDays }),
     [members, responses, meeting.leader_id, excludedDays],
@@ -169,6 +186,7 @@ function Scheduler({
       const r = await scheduleMeeting({ meetingId: meeting.id, day: selectedDay, time, location });
       setResult(r);
       if (r.ok) clearDraft(meeting.id);
+      if (r.ok || r.saved) onSaved({ meetingId: meeting.id, result: r });
     });
   }
 

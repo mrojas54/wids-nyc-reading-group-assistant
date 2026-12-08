@@ -4,22 +4,21 @@ import { revalidatePath } from "next/cache";
 import { requireOperatorRole } from "@/lib/auth/requireOperatorRole";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { logServerAction } from "@/lib/log";
-import { isDayBlackedOut } from "@/lib/blackout";
 import { nyDayAtTime, nyDayKey } from "@/lib/time";
-import { parseDayKey, parseTimeLabel } from "@/lib/schedule/format";
 import { createCalendarEventAndSendInvites } from "@/lib/schedule/invites";
 import type { ScheduleResult } from "@/lib/schedule/details";
+import {
+  bookableMeetingFailure,
+  bookingLogSummary,
+  eveningFailure,
+  parseBookingInput,
+  type ScheduleFailure,
+  type ScheduleInput,
+} from "@/lib/schedule/booking";
 
-export type ScheduleInput = {
-  meetingId: number;
-  /** YYYY-MM-DD, one of the poll's candidate evenings. */
-  day: string;
-  /** As typed: "7:00 PM". */
-  time: string;
-  location: string;
-};
+export type { ScheduleInput, ScheduleResult };
 
-export type { ScheduleResult };
+type Svc = ReturnType<typeof createSupabaseServiceClient>;
 
 async function gate(): Promise<{ ok: true; actor: string } | { ok: false; message: string }> {
   try {
@@ -28,6 +27,69 @@ async function gate(): Promise<{ ok: true; actor: string } | { ok: false; messag
   } catch {
     return { ok: false, message: "Only the operator can schedule meetings." };
   }
+}
+
+async function logFailure(meetingId: number, step: string, error: string, actor: string): Promise<void> {
+  await logServerAction("scheduleMeeting", "failure", `meeting ${meetingId}${step}`, error, { actor });
+}
+
+// Members see the date on the dashboard hero and /me/rsvps; the schedule
+// page goes to its empty state once nothing is left in prep.
+function revalidateBookingPages(): void {
+  revalidatePath("/dashboard");
+  revalidatePath("/me/rsvps");
+  revalidatePath("/admin/schedule");
+}
+
+async function loadBookableMeeting(svc: Svc, meetingId: number) {
+  const { data: meeting, error } = await svc
+    .from("meetings")
+    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, members:leader_id(name), papers:paper_id(title)")
+    .eq("id", meetingId)
+    .maybeSingle();
+  if (error || !meeting) return { ok: false, message: "We couldn't find that meeting." } as const;
+  return bookableMeetingFailure(meeting) ?? meeting;
+}
+
+async function checkEvening(svc: Svc, meetingId: number, day: string): Promise<ScheduleFailure | null> {
+  const [availabilityRes, blackoutRes] = await Promise.all([
+    svc.from("availability").select("range_start").eq("meeting_id", meetingId),
+    svc.from("blackout_periods").select("range_start, range_end"),
+  ]);
+  if (availabilityRes.error) return { ok: false, message: "We couldn't read the poll — try again." };
+  if (blackoutRes.error) return { ok: false, message: "We couldn't read the blackout windows — try again." };
+  return eveningFailure(day, availabilityRes.data ?? [], blackoutRes.data ?? []);
+}
+
+/**
+ * Opens an attendance row per active member. The date is already saved by
+ * now, so a failure here is a partial save: `saved: true` tells the page to
+ * keep the message and lock the form.
+ */
+async function openRsvps(
+  svc: Svc,
+  meetingId: number,
+  actor: string,
+): Promise<{ ok: true; members: Array<{ id: number; email: string }> } | ScheduleFailure> {
+  const { data: roster, error: rosterError } = await svc
+    .from("members")
+    .select("id, email")
+    .eq("active", true);
+  if (rosterError) {
+    await logFailure(meetingId, ": roster", rosterError.message, actor);
+    return { ok: false, message: "Saved the date, but couldn't read the roster for the invite.", saved: true };
+  }
+  const members = roster ?? [];
+  if (members.length === 0) return { ok: true, members };
+  const { error } = await svc.from("meeting_attendance").upsert(
+    members.map((m) => ({ meeting_id: meetingId, member_id: m.id, rsvp_status: "no_response" })),
+    { onConflict: "meeting_id,member_id", ignoreDuplicates: true },
+  );
+  if (error) {
+    await logFailure(meetingId, ": attendance rows", error.message, actor);
+    return { ok: false, message: "Saved the date, but couldn't open RSVPs — check the event log.", saved: true };
+  }
+  return { ok: true, members };
 }
 
 /**
@@ -44,41 +106,15 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   const auth = await gate();
   if (!auth.ok) return auth;
 
-  const day = parseDayKey(input.day) ? input.day : null;
-  if (!day) return { ok: false, message: "Pick an evening from the poll first.", field: "day" };
-  const time = parseTimeLabel(input.time);
-  if (!time) return { ok: false, message: "Enter a start time like 7:00 PM.", field: "time" };
-  const location = input.location.trim();
-  if (!location) return { ok: false, message: "Enter a location.", field: "location" };
+  const fields = parseBookingInput(input);
+  if ("ok" in fields) return fields;
+  const { day, time, location } = fields;
 
   const svc = createSupabaseServiceClient();
-
-  const { data: meeting, error: meetingError } = await svc
-    .from("meetings")
-    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, members:leader_id(name), papers:paper_id(title)")
-    .eq("id", input.meetingId)
-    .maybeSingle();
-  if (meetingError || !meeting) return { ok: false, message: "We couldn't find that meeting." };
-  if (meeting.type !== "reading_group" || meeting.status !== "prep" || meeting.planned_by_admin_id == null) {
-    return { ok: false, message: "This meeting isn't waiting to be scheduled." };
-  }
-  if (meeting.leader_id == null || meeting.paper_id == null) {
-    return { ok: false, message: "Pick a leader and paper first." };
-  }
-
-  // The evening has to be one someone actually marked, and not since
-  // blacked out — the calendar greys both, but the client is not the gate.
-  const [availabilityRes, blackoutRes] = await Promise.all([
-    svc.from("availability").select("range_start").eq("meeting_id", meeting.id),
-    svc.from("blackout_periods").select("range_start, range_end"),
-  ]);
-  if (availabilityRes.error) return { ok: false, message: "We couldn't read the poll — try again." };
-  if (blackoutRes.error) return { ok: false, message: "We couldn't read the blackout windows — try again." };
-  const inPoll = (availabilityRes.data ?? []).some((r) => nyDayKey(r.range_start) === day);
-  if (!inPoll) return { ok: false, message: "That evening isn't in the poll.", field: "day" };
-  if (isDayBlackedOut(day, blackoutRes.data ?? [])) {
-    return { ok: false, message: "That evening falls in a blackout window.", field: "day" };
-  }
+  const meeting = await loadBookableMeeting(svc, input.meetingId);
+  if ("ok" in meeting) return meeting;
+  const eveningProblem = await checkEvening(svc, meeting.id, day);
+  if (eveningProblem) return eveningProblem;
 
   const scheduledAt = nyDayAtTime(day, time.hour, time.minute);
 
@@ -91,42 +127,21 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     .eq("status", "prep")
     .select("id");
   if (updateError) {
-    await logServerAction("scheduleMeeting", "failure", `meeting ${meeting.id}`, updateError.message, {
-      actor: auth.actor,
-    });
+    await logFailure(meeting.id, "", updateError.message, auth.actor);
     return { ok: false, message: "We couldn't save the meeting — try again." };
   }
   if (!updated || updated.length === 0) {
     return { ok: false, message: "This meeting was already scheduled." };
   }
 
-  const { data: roster, error: rosterError } = await svc
-    .from("members")
-    .select("id, email")
-    .eq("active", true);
-  if (rosterError) {
-    await logServerAction("scheduleMeeting", "failure", `meeting ${meeting.id}: roster`, rosterError.message, {
-      actor: auth.actor,
-    });
-    return { ok: false, message: "Saved the date, but couldn't read the roster for the invite.", saved: true };
+  const rsvps = await openRsvps(svc, meeting.id, auth.actor);
+  if (!rsvps.ok) {
+    // The date is saved even though a later step failed, so the pages that
+    // show it must not keep serving the old "in prep" state.
+    revalidateBookingPages();
+    return rsvps;
   }
-  const members = roster ?? [];
-  if (members.length > 0) {
-    const { error: attendanceError } = await svc.from("meeting_attendance").upsert(
-      members.map((m) => ({ meeting_id: meeting.id, member_id: m.id, rsvp_status: "no_response" })),
-      { onConflict: "meeting_id,member_id", ignoreDuplicates: true },
-    );
-    if (attendanceError) {
-      await logServerAction(
-        "scheduleMeeting",
-        "failure",
-        `meeting ${meeting.id}: attendance rows`,
-        attendanceError.message,
-        { actor: auth.actor },
-      );
-      return { ok: false, message: "Saved the date, but couldn't open RSVPs — check the event log.", saved: true };
-    }
-  }
+  const { members } = rsvps;
 
   const invite = await createCalendarEventAndSendInvites({
     meetingId: meeting.id,
@@ -145,9 +160,7 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   await logServerAction(
     "scheduleMeeting",
     invite.sent ? "success" : "needs_action",
-    invite.sent
-      ? `Scheduled reading_group ${meeting.id} at ${scheduledAt} at ${location}; invited ${members.length} members`
-      : `Scheduled reading_group ${meeting.id} at ${scheduledAt} at ${location} — calendar invite and RSVP email NOT sent: ${invite.reason}`,
+    bookingLogSummary({ meetingId: meeting.id, scheduledAt, location, attendees: members.length, invite }),
     undefined,
     {
       actor: auth.actor,
@@ -162,12 +175,7 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     },
   );
 
-  // Members see the date on the dashboard hero and /me/rsvps; this page goes
-  // to its empty state once nothing is left in prep.
-  revalidatePath("/dashboard");
-  revalidatePath("/me/rsvps");
-  revalidatePath("/admin/schedule");
-
+  revalidateBookingPages();
   return { ok: true, scheduledAt, inviteSent: invite.sent, total: members.length };
 }
 
