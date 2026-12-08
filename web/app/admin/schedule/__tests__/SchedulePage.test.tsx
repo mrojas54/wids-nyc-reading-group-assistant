@@ -167,6 +167,44 @@ describe("SchedulePage", () => {
     expect(scheduleMeeting).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a partial save's message after the refresh drops the meeting", async () => {
+    const message = "Saved the date, but couldn't open RSVPs — check the event log.";
+    scheduleMeeting.mockResolvedValue({ ok: false, message, saved: true });
+    const { rerender } = render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // revalidatePath re-renders the server page: nothing is in prep any more.
+    rerender(<SchedulePage {...props} meeting={null} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText("Saved, but not finished")).toBeInTheDocument();
+    expect(screen.getByText("Sit tight.")).toBeInTheDocument();
+  });
+
+  it("keeps the success banner after the refresh drops the meeting", async () => {
+    scheduleMeeting.mockResolvedValue({
+      ok: true,
+      scheduledAt: "2026-10-15T23:30:00.000Z",
+      inviteSent: false,
+      total: 10,
+    });
+    const { rerender } = render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("Scheduled")).toBeInTheDocument();
+    rerender(<SchedulePage {...props} meeting={null} />);
+    expect(screen.getByText("Scheduled")).toBeInTheDocument();
+    expect(screen.getByText(/Thu, Oct 15 · 7:30 PM/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "event log" })).toHaveAttribute("href", "/admin/logs");
+  });
+
+  it("shows no page-level banner for a failure that saved nothing", async () => {
+    scheduleMeeting.mockResolvedValue({ ok: false, message: "We couldn't save the meeting — try again." });
+    const { rerender } = render(<SchedulePage {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("We couldn't save the meeting — try again.")).toBeInTheDocument();
+    rerender(<SchedulePage {...props} meeting={null} />);
+    expect(screen.queryByText("We couldn't save the meeting — try again.")).toBeNull();
+  });
+
   it("disables scheduling while the time is unparseable", () => {
     render(<SchedulePage {...props} />);
     fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "seven-ish" } });
