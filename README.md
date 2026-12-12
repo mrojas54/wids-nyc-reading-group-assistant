@@ -320,7 +320,7 @@ uv run ty check          # type-check the scripts/ package
 
 `uv sync --frozen` makes sure that the lockfile agrees with `pyproject.toml`. CI runs this command. After you change a dependency, run `uv lock` again to keep the lockfile current.
 
-The optional `ml` extra (`uv sync --extra ml`) installs the large torch and transformers packages. Only the SPECTER2 embedding scripts need them.
+The lockfile does not include the large torch and transformers packages. Only the SPECTER2 embedding scripts need them. Each script gives its packages with `--with` in the command at the top of the file.
 
 Those three SPECTER2 scripts and `.github/workflows/export-specter2.yml` stay on **`--python 3.11`** on purpose. On 3.13, the uv resolver can select a wrong `optimum` package from 2018 that has the same name, and it does not show an error. See [docs/admin-suggest.md](docs/admin-suggest.md), section "Python and the ML stack".
 

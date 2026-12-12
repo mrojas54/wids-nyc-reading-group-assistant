@@ -11,8 +11,9 @@ description = "Python helper scripts for the WiDS NYC reading-group assistant."
 # .github/workflows/export-specter2.yml stay pinned to `--python 3.11`. On 3.13
 # uv's resolver silently falls back to an unrelated 2018 namesake package
 # ('optimum 0.1.0') instead of HuggingFace optimum — a wrong-package failure, not
-# a version error. Those scripts are meant to run standalone with the optional
-# `ml` deps, never from this lock, so the floor here should not apply to them.
+# a version error. Those scripts run standalone with their own `--with` deps
+# (see their module docstrings), never from this lock, so the floor here should
+# not apply to them.
 # See docs/admin-suggest.md § "Python and the ML stack".
 #
 # HOW that exception is enforced — this part is load-bearing, keep it in sync
@@ -49,19 +50,14 @@ dependencies = [
     "tenacity>=8.2",          # scripts/find_paper_suggest.py
 ]
 
-[project.optional-dependencies]
-# Heavy, platform-specific SPECTER2 export/verification stack. Integration-only
-# — intentionally NOT installed by `uv sync` (default groups) or CI. The exact
-# per-platform invocations live in the module docstrings of
-# scripts/{export,embed,verify}_specter2_*.py (Intel Mac pins differ).
-ml = [
-    "torch>=2.6",
-    "transformers",
-    "adapters",
-    "optimum[onnxruntime]",
-    "onnx",
-    "onnxruntime",
-]
+# No `ml` extra on purpose. The heavy SPECTER2 export/verification stack
+# (torch, transformers, adapters, optimum, onnx, onnxruntime) is declared per
+# command with `uv run --no-project --python 3.11 --with ...` in the module
+# docstrings of scripts/{export,embed,verify}_specter2_*.py and in
+# .github/workflows/export-specter2.yml. Declaring it here only pulled those
+# packages into uv.lock, where nothing installed them but Dependabot still
+# raised alerts on them (`adapters` pins `transformers` to 4.57.x, so those
+# alerts could not be fixed by an upgrade).
 
 [dependency-groups]
 # Installed by `uv sync` and CI. Mirrors the test + lint + type toolchain.
@@ -114,8 +110,8 @@ python-version = "3.13"
 
 [tool.ty.src]
 # Match the old mypy `files = ["scripts"]` scope. The three heavy SPECTER2
-# scripts stay excluded — their torch/transformers/onnx deps live in the
-# optional `ml` group and are never installed in CI, so checking them only
+# scripts stay excluded — their torch/transformers/onnx deps are supplied per
+# command with `--with` and are never installed in CI, so checking them only
 # surfaces unresolved-import cascades.
 include = ["scripts"]
 exclude = [
