@@ -28,12 +28,13 @@ let uploadResult: { data: unknown; error: { message: string } | null } = {
   error: null,
 };
 let session: { access_token: string } | null = { access_token: "tok-1" };
+const uploadSpy = vi.fn(async (): Promise<typeof uploadResult> => uploadResult);
 
 vi.mock("@/lib/supabase/browser", () => ({
   createSupabaseBrowserClient: () => ({
     storage: {
       from: () => ({
-        upload: vi.fn(async () => uploadResult),
+        upload: uploadSpy,
       }),
     },
     auth: {
@@ -49,6 +50,7 @@ beforeEach(() => {
   vi.stubGlobal("crypto", { ...globalThis.crypto, randomUUID: () => RANDOM_UUID });
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   routerPush.mockReset();
+  uploadSpy.mockClear();
   uploadResult = { data: { path: "ok" }, error: null };
   session = { access_token: "tok-1" };
 });
@@ -232,6 +234,115 @@ describe("NewPaperForm — submission paths", () => {
     await userEvent.click(screen.getByRole("button", { name: /generate/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/permission/i);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("NewPaperForm — session and stream edge cases", () => {
+  it("sends a signed-out person to sign-in before any upload", async () => {
+    session = null;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/?next=/new"));
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens the form's paper when the complete event has no paper_id", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      sseStream([`event: complete\ndata: ${JSON.stringify({ provider: "gemini" })}`]),
+    );
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/papers/42"));
+  });
+
+  it("shows the default text for an SSE error event with an empty message", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      sseStream([`event: error\ndata: ${JSON.stringify({ message: "" })}`]),
+    );
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Synthesis failed.");
+    expect(screen.getByRole("button", { name: /generate/i })).toBeEnabled();
+  });
+
+  it("shows the step count while the stream runs", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(encoder.encode(stage("generating_synthesis") + "\n\n"));
+        await held;
+        controller.enqueue(encoder.encode(complete(42) + "\n\n"));
+        controller.close();
+      },
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } }),
+    );
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    expect(await screen.findByRole("button", { name: /step 2 \/ 4/ })).toBeDisabled();
+    release();
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/papers/42"));
+  });
+});
+
+describe("NewPaperForm — slow connections", () => {
+  it("sends the token that is current after the upload", async () => {
+    uploadSpy.mockImplementationOnce(async () => {
+      // Supabase refreshes the session while the PDF uploads.
+      session = { access_token: "tok-2" };
+      return uploadResult;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      sseStream([complete(42)]),
+    );
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/papers/42"));
+    const headers = (fetchSpy.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-2");
+  });
+
+  it("goes to sign-in when the session ends during the upload", async () => {
+    uploadSpy.mockImplementationOnce(async () => {
+      session = null;
+      return uploadResult;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/?next=/new"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, null],
+    [403, /own or lead/i],
+    [502, /synthesis failed/i],
+  ] as const)("does not wait for the body of a %i response", async (status, text) => {
+    // The headers arrive, but the body never ends.
+    const stalled = new ReadableStream<Uint8Array>({ start() {} });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stalled, { status }));
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    if (text) {
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+      expect(screen.getByRole("button", { name: /generate/i })).toBeEnabled();
+    } else {
+      await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/?next=/new"));
+    }
   });
 });
 

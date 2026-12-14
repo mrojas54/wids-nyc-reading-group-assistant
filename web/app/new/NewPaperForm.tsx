@@ -11,57 +11,43 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { readSseFrames } from "@/lib/sse";
-import type {
-  AnalyzePaperCompleteEvent,
-  AnalyzePaperRateLimited,
-  AnalyzePaperRequest,
-  AnalyzePaperStage,
-  AnalyzePaperStageEvent,
-} from "@/lib/paperpal/wire";
-
-const MAX_PDF_BYTES = 32 * 1024 * 1024;
-const STAGES: readonly AnalyzePaperStage[] = [
-  "parsing_pdf",
-  "generating_synthesis",
-  "drafting_assessment",
-  "persisting",
-];
-
-type Phase = AnalyzePaperStage | "complete" | null;
+import type { AnalyzePaperRequest } from "@/lib/paperpal/wire";
+import {
+  type AnalyzeOutcome,
+  type AnalyzePhase,
+  SIGN_IN_PATH,
+  analyzePaperUrl,
+  consumeAnalyzeStream,
+  pdfFileError,
+  responseFailure,
+  submittingLabel,
+  uploadErrorMessage,
+} from "@/lib/paperpal/new-paper";
 
 export function NewPaperForm({ paperId }: { paperId: number }) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [phase, setPhase] = useState<Phase>(null);
+  const [phase, setPhase] = useState<AnalyzePhase>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const stepIdx =
-    phase && phase !== "complete" ? STAGES.indexOf(phase) + 1 : 0;
-
   function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    setError(null);
     const f = e.target.files?.[0] ?? null;
-    if (!f) {
-      setFile(null);
-      return;
-    }
-    if (f.type !== "application/pdf") {
-      setError("Please choose a PDF file.");
-      setFile(null);
-      return;
-    }
-    if (f.size > MAX_PDF_BYTES) {
-      setError("File is too large. Maximum is 32 MB.");
-      setFile(null);
-      return;
-    }
-    setFile(f);
+    const problem = f ? pdfFileError(f) : null;
+    setError(problem);
+    setFile(problem ? null : f);
   }
 
-  function reset() {
+  function finish(outcome: AnalyzeOutcome) {
+    if (outcome.kind === "done") {
+      setPhase("complete");
+      router.push(`/papers/${outcome.paperId}`);
+      return;
+    }
     setSubmitting(false);
     setPhase(null);
+    if (outcome.kind === "signin") router.push(SIGN_IN_PATH);
+    else setError(outcome.message);
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -69,110 +55,57 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
     if (!file || submitting) return;
     setError(null);
     setSubmitting(true);
+    finish(await runAnalysis(file));
+  }
 
-    // Validate config before the (non-transactional) Storage upload, so a
-    // missing env var can't orphan a PDF object in the bucket.
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!supabaseUrl) {
-      reset();
-      setError("Configuration error: Supabase URL is not set.");
-      return;
+  // The steps in order. Config and session are checked before the
+  // (non-transactional) Storage upload, so neither can orphan a PDF object,
+  // and a signed-out person goes to sign-in instead of an RLS denial.
+  // The session is read again after the upload: a long upload can outlast
+  // the first token, and Supabase may have refreshed it meanwhile.
+  async function runAnalysis(pdf: File): Promise<AnalyzeOutcome> {
+    const fnUrl = analyzePaperUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
+    if (!fnUrl) {
+      return { kind: "error", message: "Configuration error: Supabase URL is not set." };
     }
-    const fnUrl = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/analyze-paper`;
 
     const sb = createSupabaseBrowserClient();
+    const currentToken = async () =>
+      (await sb.auth.getSession()).data?.session?.access_token ?? null;
+    if (!(await currentToken())) return { kind: "signin" };
+
     const path = `${paperId}/${crypto.randomUUID()}.pdf`;
-
-    const upload = await sb.storage.from("papers-pdfs").upload(path, file);
+    const upload = await sb.storage.from("papers-pdfs").upload(path, pdf);
     if (upload.error) {
-      reset();
-      const msg = upload.error.message ?? "";
-      if (/row-level security|policy|permission/i.test(msg)) {
-        setError("You don't have permission to synthesize this paper.");
-      } else {
-        setError(`Upload failed: ${msg || "please retry."}`);
-      }
-      return;
+      return { kind: "error", message: uploadErrorMessage(upload.error.message) };
     }
 
-    const { data: sessionData } = await sb.auth.getSession();
-    const session = sessionData?.session ?? null;
-    if (!session) {
-      reset();
-      router.push("/?next=/new");
-      return;
-    }
+    const token = await currentToken();
+    if (!token) return { kind: "signin" };
 
-    const body: AnalyzePaperRequest = {
-      paper_id: paperId,
-      pdf_storage_path: path,
-    };
-
+    const body: AnalyzePaperRequest = { paper_id: paperId, pdf_storage_path: path };
     let res: Response;
     try {
       res = await fetch(fnUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(body),
       });
-    } catch (e) {
-      reset();
-      setError(e instanceof Error ? e.message : "Network error.");
-      return;
+    } catch (err) {
+      return { kind: "error", message: err instanceof Error ? err.message : "Network error." };
     }
 
     if (!res.ok) {
-      reset();
-      if (res.status === 401) {
-        router.push("/?next=/new");
-        return;
-      }
-      if (res.status === 429) {
-        const data = (await res.json().catch(() => ({}))) as Partial<AnalyzePaperRateLimited>;
-        const retry = data.retry_after_seconds;
-        setError(
-          retry != null
-            ? `Rate-limited — try again in ${retry}s.`
-            : "Rate-limited — please retry shortly.",
-        );
-        return;
-      }
-      if (res.status === 403) {
-        setError("You can only synthesize papers you own or lead.");
-        return;
-      }
-      setError("Synthesis failed — please retry.");
-      return;
+      // Only a 429 has a body the form uses. For other statuses, do not
+      // wait for a body that can stall.
+      const data: unknown =
+        res.status === 429 ? await res.json().catch(() => undefined) : undefined;
+      return responseFailure(res.status, data);
     }
-
-    try {
-      for await (const frame of readSseFrames(res)) {
-        if (frame.event === "stage") {
-          const data = frame.data as AnalyzePaperStageEvent;
-          setPhase(data.stage);
-        } else if (frame.event === "complete") {
-          const data = frame.data as AnalyzePaperCompleteEvent;
-          setPhase("complete");
-          router.push(`/papers/${data.paper_id}`);
-          return;
-        } else if (frame.event === "error") {
-          const data = (frame.data ?? {}) as { message?: string };
-          reset();
-          setError(data.message ?? "Synthesis failed.");
-          return;
-        }
-      }
-    } catch (e) {
-      reset();
-      setError(e instanceof Error ? e.message : "Stream failed.");
-      return;
-    }
-    // Stream ended without `complete` — treat as failure, don't navigate.
-    reset();
-    setError("Synthesis ended unexpectedly. Please retry.");
+    return consumeAnalyzeStream(readSseFrames(res), paperId, setPhase);
   }
 
   return (
@@ -200,9 +133,7 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
         disabled={!file || submitting}
         className="pp-btn pp-btn-primary"
       >
-        {submitting
-          ? `Synthesizing… (step ${Math.max(1, stepIdx)} / ${STAGES.length})`
-          : "Generate companion"}
+        {submitting ? submittingLabel(phase) : "Generate companion"}
       </button>
 
       {error && (
