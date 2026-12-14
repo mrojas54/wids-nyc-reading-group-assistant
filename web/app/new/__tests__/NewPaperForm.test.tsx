@@ -28,7 +28,7 @@ let uploadResult: { data: unknown; error: { message: string } | null } = {
   error: null,
 };
 let session: { access_token: string } | null = { access_token: "tok-1" };
-const uploadSpy = vi.fn(async () => uploadResult);
+const uploadSpy = vi.fn(async (): Promise<typeof uploadResult> => uploadResult);
 
 vi.mock("@/lib/supabase/browser", () => ({
   createSupabaseBrowserClient: () => ({
@@ -292,6 +292,57 @@ describe("NewPaperForm — session and stream edge cases", () => {
     expect(await screen.findByRole("button", { name: /step 2 \/ 4/ })).toBeDisabled();
     release();
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/papers/42"));
+  });
+});
+
+describe("NewPaperForm — slow connections", () => {
+  it("sends the token that is current after the upload", async () => {
+    uploadSpy.mockImplementationOnce(async () => {
+      // Supabase refreshes the session while the PDF uploads.
+      session = { access_token: "tok-2" };
+      return uploadResult;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      sseStream([complete(42)]),
+    );
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/papers/42"));
+    const headers = (fetchSpy.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-2");
+  });
+
+  it("goes to sign-in when the session ends during the upload", async () => {
+    uploadSpy.mockImplementationOnce(async () => {
+      session = null;
+      return uploadResult;
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/?next=/new"));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, null],
+    [403, /own or lead/i],
+    [502, /synthesis failed/i],
+  ] as const)("does not wait for the body of a %i response", async (status, text) => {
+    // The headers arrive, but the body never ends.
+    const stalled = new ReadableStream<Uint8Array>({ start() {} });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stalled, { status }));
+    render(<NewPaperForm paperId={42} />);
+    await userEvent.upload(screen.getByLabelText(/pdf/i), makePdf(1024));
+    await userEvent.click(screen.getByRole("button", { name: /generate/i }));
+    if (text) {
+      expect(await screen.findByRole("alert")).toHaveTextContent(text);
+      expect(screen.getByRole("button", { name: /generate/i })).toBeEnabled();
+    } else {
+      await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/?next=/new"));
+    }
   });
 });
 

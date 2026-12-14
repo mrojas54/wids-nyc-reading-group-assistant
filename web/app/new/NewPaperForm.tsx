@@ -61,6 +61,8 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
   // The steps in order. Config and session are checked before the
   // (non-transactional) Storage upload, so neither can orphan a PDF object,
   // and a signed-out person goes to sign-in instead of an RLS denial.
+  // The session is read again after the upload: a long upload can outlast
+  // the first token, and Supabase may have refreshed it meanwhile.
   async function runAnalysis(pdf: File): Promise<AnalyzeOutcome> {
     const fnUrl = analyzePaperUrl(process.env.NEXT_PUBLIC_SUPABASE_URL);
     if (!fnUrl) {
@@ -68,15 +70,18 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
     }
 
     const sb = createSupabaseBrowserClient();
-    const { data: sessionData } = await sb.auth.getSession();
-    const session = sessionData?.session ?? null;
-    if (!session) return { kind: "signin" };
+    const currentToken = async () =>
+      (await sb.auth.getSession()).data?.session?.access_token ?? null;
+    if (!(await currentToken())) return { kind: "signin" };
 
     const path = `${paperId}/${crypto.randomUUID()}.pdf`;
     const upload = await sb.storage.from("papers-pdfs").upload(path, pdf);
     if (upload.error) {
       return { kind: "error", message: uploadErrorMessage(upload.error.message) };
     }
+
+    const token = await currentToken();
+    if (!token) return { kind: "signin" };
 
     const body: AnalyzePaperRequest = { paper_id: paperId, pdf_storage_path: path };
     let res: Response;
@@ -85,7 +90,7 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(body),
       });
@@ -94,7 +99,10 @@ export function NewPaperForm({ paperId }: { paperId: number }) {
     }
 
     if (!res.ok) {
-      const data: unknown = await res.json().catch(() => undefined);
+      // Only a 429 has a body the form uses. For other statuses, do not
+      // wait for a body that can stall.
+      const data: unknown =
+        res.status === 429 ? await res.json().catch(() => undefined) : undefined;
       return responseFailure(res.status, data);
     }
     return consumeAnalyzeStream(readSseFrames(res), paperId, setPhase);
