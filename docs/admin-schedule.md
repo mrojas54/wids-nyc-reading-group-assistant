@@ -97,7 +97,8 @@ localStorage until the meeting is booked.
 
 ## Production setup
 
-Apply migration `041_portal_invitations.sql` before deploying this app revision.
+Apply migrations `041_portal_invitations.sql` and
+`042_isolate_scheduling_acceptance.sql` before deploying this app revision.
 It is additive with no backfill: one nullable meeting column, one new table,
 explicit service-role grants, RLS, and a restrictive deny policy for browser roles.
 The migration runner checks both empty and historical default-grant baselines,
@@ -148,6 +149,15 @@ success, and Gmail message ids alone cannot close both checkpoints.
 
 1. Select an operator-approved test or real meeting, its leader/paper, a future
    candidate evening outside blackouts, venue and explicit recipient roster.
+   For a single-recipient acceptance meeting, service-role tooling must set
+   `meetings.test_recipient_id` to the authorized member id before the meeting
+   is scheduled. Migration `042` hides that meeting from other member sessions.
+   The poll roster, attendance rows and Calendar/email recipients are restricted
+   to that active member; an unresolved test recipient fails closed. Initial
+   sends and retries both enforce the boundary. The subject/body's paper title
+   is prefixed `TEST —`, and test venues never become the normal venue default.
+   Leave this column NULL for ordinary full-roster meetings. Do not deactivate
+   the other members or change the global roster to run an acceptance check.
 2. As the signed-in operator, schedule through `/admin/schedule`. Reload and
    verify the date, venue, Calendar id/link and invitation progress from saved
    state. Verify the same meeting appears on the member dashboard and `/me/rsvps`.
