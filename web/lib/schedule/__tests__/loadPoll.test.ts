@@ -77,6 +77,14 @@ describe("loadSchedulePoll", () => {
     expect(call(meetingQuery, "not")).toEqual(["planned_by_admin_id", "is", null]);
   });
 
+  it("shows only the designated test recipient in a test poll", async () => {
+    setup({ meeting: ok({ ...PREP_ROW, test_recipient_id: 2 }), members: ok([MEMBERS[1]]) });
+    const data = await load();
+    expect(data.meeting?.testOnly).toBe(true);
+    const roster = svc.queries.find((q) => q.table === "members");
+    expect(roster?.calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
+  });
+
   it("shapes the meeting, answers, poll window and default venue", async () => {
     const data = await load();
     expect(data.meeting).toEqual({

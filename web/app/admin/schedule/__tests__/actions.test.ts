@@ -147,6 +147,21 @@ describe("scheduleMeeting", () => {
     expect(logServerAction.mock.calls[0][1]).toBe("success");
   });
 
+  it("restricts a test meeting to its saved recipient instead of the active roster", async () => {
+    setup({ meeting: ok({ ...PREP_MEETING, test_recipient_id: 2 }), roster: ok([ROSTER[1]]) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, total: 1 });
+    const roster = queriesOn("members")[0];
+    expect(roster.calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ attendeeEmails: ["priya@example.org"], paperTitle: "TEST — Attention Is All You Need" }));
+    expect(call(queriesOn("meeting_attendance")[0], "upsert")?.[0]).toEqual([{ meeting_id: 41, member_id: 2, rsvp_status: "no_response" }]);
+  });
+
+  it("does not send a test meeting when its recipient cannot be resolved exactly", async () => {
+    setup({ meeting: ok({ ...PREP_MEETING, test_recipient_id: 2 }), roster: ok([]) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
   it("does not save a booking when sender configuration is missing", async () => {
     googleInviteConfig.mockImplementation(() => { throw new Error("Sender not configured."); });
     expect(await scheduleMeeting(INPUT)).toEqual({ ok: false, message: "Sender not configured." });
@@ -271,6 +286,13 @@ describe("retryMeetingInvitations", () => {
     expect(updateQuery()).toBeUndefined();
     expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ scheduledAt: booked.scheduled_at, location: booked.location, calendarEventId: booked.calendar_event_id }));
     expect(call(queriesOn("meeting_attendance")[0], "upsert")?.[1]).toEqual({ onConflict: "meeting_id,member_id", ignoreDuplicates: true });
+  });
+
+  it("keeps the single-recipient boundary on a test invitation retry", async () => {
+    setup({ meeting: ok({ ...booked, test_recipient_id: 2 }), roster: ok([ROSTER[1]]) });
+    await retryMeetingInvitations(41);
+    expect(queriesOn("members")[0].calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ attendeeEmails: ["priya@example.org"] }));
   });
   it.each([
     { ...booked, portal_invite_status: null },
