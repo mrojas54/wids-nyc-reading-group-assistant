@@ -196,7 +196,11 @@ The command does four things that are easy to do incorrectly by hand:
 
 #### Email rule: draft only
 
-The command only makes a **draft** of the email. This is the rule for all member email in this repo. It is not special to this one command. **No part of this repo sends email as the operator.**
+The command only makes a **draft** of the email. Slash commands, scheduled tasks,
+and Python composers keep this rule. The operator-approved exception is the
+portal's **Schedule and send invite** action: once configured and activated, it
+creates Calendar invitations and sends the initial RSVP email. Its explicit retry
+action only resumes known-unsent recipients. See [portal scheduling](docs/admin-schedule.md).
 
 Do these steps:
 1. Open the draft in Gmail.
@@ -205,7 +209,7 @@ Do these steps:
 
 Do not expect a `reply send` step.
 
-This rule is a policy first and a capability second. The Gmail MCP has `create_draft` but no send tool. If it had a send tool, these commands would still only make drafts. Do not add a send path. These send paths are available, but none of them is permitted:
+This rule is a policy first and a capability second. The Gmail MCP has `create_draft` but no send tool. If it had a send tool, these commands would still only make drafts. Outside the scoped portal scheduling action, do not add a send path. These paths remain prohibited for draft workflows:
 - the Gmail send scope
 - Composio's `GMAIL_SEND_EMAIL`
 - Resend

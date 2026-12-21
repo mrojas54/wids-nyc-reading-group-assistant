@@ -24,6 +24,7 @@ unapplied migration you have not yet run anywhere is fine.
 
 | File | What it does |
 |---|---|
+| `041_portal_invitations.sql` | Adds nullable portal invitation status and a service-role-only per-recipient Gmail attempt journal; no backfill. |
 | `001_initial_schema.sql` | Base tables. |
 | `002_member_app.sql` | Auth linkage, RLS policies for portal tables, `companion_url` column, `current_member_id()` helper. |
 | `003_rls_policies.sql` | RLS policies for `topics`, `paper_topics`, `paper_suggestions`, `volunteers`. Browser (anon-key + session) reads via these. |

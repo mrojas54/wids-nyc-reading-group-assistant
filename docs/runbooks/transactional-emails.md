@@ -23,14 +23,16 @@ Use this runbook when you edit, preview, or operate the email templates for memb
 - Because the stripper runs first, a token in live `{{ … }}` syntax inside a comment does not leak now. The comment is gone before `render()` reads it. Before this change, the recipient's real values went into the comment that was sent. For example, the header of `rsvp-confirmation.html` showed "Template tokens are Mustache-style (Maya)". The house style is still to write token names without delimiters, because this is clearer. But no code needs it now.
 - **Never write a literal comment-close inside an HTML comment.** This is still a problem, and it is worse than before. `-->` ends the comment too early. The stripper then removes the comment only up to that point. The remaining notes show in the email as visible text.
 - The preview renderer writes `*_rendered.html` and `*_rendered.txt` next to the sources. Git ignores these files. Do not commit them.
-- **No code in this repo can send email as the operator. This is a policy, not a limit of the tools.**
-  - Each message to a member is a draft. A person pushes Send.
-  - Do not connect a sender to "fix" this. This includes the Gmail send scope, `GMAIL_SEND_EMAIL` in Composio, Resend, and SMTP. You can technically use these tools. That is the reason for this rule.
+- **Member email is draft-only except the operator-triggered portal scheduling integration.**
+  - Slash commands, scheduled tasks and Python composers make drafts. A person pushes Send.
+  - The [portal scheduler](../admin-schedule.md) may send the initial Calendar/RSVP invitations after the operator selects **Schedule and send invite**. Its retry action resumes only known-unsent recipients; uncertain sends require review. This exception does not authorize automatic reminders, announcements, onboarding mail or other senders.
+  - Do not connect a sender to draft workflows to "fix" them. This includes the Gmail send scope, `GMAIL_SEND_EMAIL` in Composio, Resend, and SMTP.
   - The Gmail MCP has no send tool. This agrees with the policy, but it is only a guardrail. If the MCP gets a send tool, the policy does not change. A tool that is available does not give permission.
   - Only the operator can change this policy, in their own words.
-- Scheduled tasks for members make drafts through the operator Gmail MCP. Supabase Auth magic-link emails are the only exception, and they are separate. Supabase sends them from static templates that it keeps. This repo does not compose them, and they do not go out as the operator. This is the boundary:
+- Scheduled tasks for members make drafts through the operator Gmail MCP. Supabase Auth magic-link emails are a separate platform path. Supabase sends them from static templates that it keeps. This repo does not compose them, and they do not go out as the operator. This is the boundary:
   - The platform sends transactional auth email.
-  - Each message from a person to a person is a draft for review.
+  - Member messages remain drafts for review except the scoped portal scheduling action above.
+  - The portal's new multipart invitation is composed in `web/lib/schedule/invitationEmail.ts`, without the asset-template substitution path. Its Gmail message ids mean provider acceptance, not recipient delivery; migration `041` records each recipient's attempt before sending.
 - Sends that occur a maximum of one time need migration `020_command_log_enrichment.sql`. It adds `command_log.idempotency_key` and the partial unique index `command_log_idempotency_key_unique`.
 - Drafts of the new-paper announcement also need migration `022_papers_prerequisites.sql`. It adds the editable JSONB bundle `papers.prerequisites`.
 - Welcome-and-availability drafts use migration `023_members_vouched_by.sql`. It keeps the optional member who vouched for the recipient.
