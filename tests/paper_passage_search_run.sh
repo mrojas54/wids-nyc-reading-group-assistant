@@ -20,6 +20,9 @@ for legacy_grants in false true; do
   psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/replace_my_availability_test.sql
   psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/advisor_lints_test.sql
   psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/portal_invitations_test.sql
+  psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/scheduling_test_recipient_test.sql
+  psql -v ON_ERROR_STOP=1 -q -d "$db" -f migrations/042_isolate_scheduling_acceptance.sql
+  psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/scheduling_test_recipient_test.sql
   psql -v ON_ERROR_STOP=1 -q -d "$db" -f migrations/041_portal_invitations.sql
   psql -v ON_ERROR_STOP=1 -q -d "$db" -f tests/portal_invitations_test.sql
   # The forward migration must also be safe on a second application.
