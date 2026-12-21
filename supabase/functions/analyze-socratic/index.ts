@@ -12,35 +12,15 @@ import { requestDeadline, withDeadline } from "../../../web/lib/paperpal/edge_he
 import { handlePreflight } from "../_shared/cors.ts";
 import { authClient, serviceClient, extractBearer } from "../_shared/supabase.ts";
 import { canRequestHint, currentMemberId } from "../_shared/gate.ts";
+import {
+  parseSocraticBody,
+  socraticTurnRow,
+} from "../../../web/lib/paperpal/edge_helpers/socratic_body.ts";
 import { errorResponse, jsonResponse } from "../_shared/json.ts";
 import {
   nextSocraticTurn,
   resolveProvider,
 } from "../../../web/lib/paperpal/providers/index.ts";
-
-type HistoryEntry = { role?: unknown; text?: unknown };
-
-type Body = {
-  paper_id?: unknown;
-  prompt_id?: unknown;
-  prompt_topic?: unknown;
-  opening_question?: unknown;
-  scripted_probes?: unknown;
-  history?: unknown;
-  user_response?: unknown;
-  turn_number?: unknown;
-};
-
-function parseHistory(raw: unknown): Array<{ role: "ai" | "user"; text: string }> {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((e): e is HistoryEntry => e !== null && typeof e === "object")
-    .map((e): { role: "ai" | "user"; text: string } => ({
-      role: e.role === "ai" ? "ai" : "user",
-      text: typeof e.text === "string" ? e.text : "",
-    }))
-    .filter((e) => e.text);
-}
 
 Deno.serve(async (req) => {
   const preflight = handlePreflight(req);
@@ -53,32 +33,15 @@ Deno.serve(async (req) => {
   const jwt = extractBearer(req);
   if (!jwt) return errorResponse(origin, 401, "missing_bearer_token");
 
-  let body: Body;
+  let raw: unknown;
   try {
-    body = (await req.json()) as Body;
+    raw = await req.json();
   } catch (_e) {
     return errorResponse(origin, 400, "invalid_json");
   }
-
-  const paperId = typeof body.paper_id === "number" ? body.paper_id : NaN;
-  if (!Number.isInteger(paperId) || paperId <= 0) {
-    return errorResponse(origin, 400, "paper_id_required");
-  }
-  const promptId = typeof body.prompt_id === "string" ? body.prompt_id : "";
-  const promptTopic = typeof body.prompt_topic === "string" ? body.prompt_topic : "";
-  const openingQuestion = typeof body.opening_question === "string" ? body.opening_question : "";
-  const userResponse = typeof body.user_response === "string" ? body.user_response : "";
-  const turnNumber = typeof body.turn_number === "number" ? body.turn_number : NaN;
-  if (!promptId || !promptTopic || !openingQuestion || !userResponse) {
-    return errorResponse(origin, 400, "missing_required_field");
-  }
-  if (!Number.isInteger(turnNumber) || turnNumber <= 0) {
-    return errorResponse(origin, 400, "turn_number_must_be_positive_int");
-  }
-  const scriptedProbes = Array.isArray(body.scripted_probes)
-    ? body.scripted_probes.filter((s): s is string => typeof s === "string")
-    : [];
-  const history = parseHistory(body.history);
+  const turn = parseSocraticBody(raw);
+  if ("error" in turn) return errorResponse(origin, 400, turn.error);
+  const { paperId } = turn;
 
   const sbAuth = authClient(jwt);
   const sbSvc = serviceClient();
@@ -114,29 +77,22 @@ Deno.serve(async (req) => {
       const result = await nextSocraticTurn(
         {
           paperTitle: paperRow?.title ?? "this paper",
-          promptTopic,
-          openingQuestion,
-          scriptedProbes,
-          history,
-          userResponse,
-          turnNumber,
+          promptTopic: turn.promptTopic,
+          openingQuestion: turn.openingQuestion,
+          scriptedProbes: turn.scriptedProbes,
+          history: turn.history,
+          userResponse: turn.userResponse,
+          turnNumber: turn.turnNumber,
         },
         { provider, signal },
       );
 
       signal.throwIfAborted();
       // Append transcript row via service-role (RLS blocks member inserts).
-      const { error: insErr } = await sbSvc.from("paper_socratic_turns").insert({
-        paper_id: paperId,
-        member_id: memberId,
-        prompt_id: promptId,
-        turn_number: turnNumber,
-        user_response: userResponse,
-        ai_next_question: result.nextQuestion,
-        ai_summary: result.summary ?? null,
-        provider: result.meta.provider,
-        model: result.meta.model,
-      }).abortSignal(signal);
+      const { error: insErr } = await sbSvc
+        .from("paper_socratic_turns")
+        .insert(socraticTurnRow(turn, memberId, result))
+        .abortSignal(signal);
       if (insErr) {
         // Don't fail the user-facing response over a transcript log miss —
         // log to stderr and still return the next question. Pass the full
