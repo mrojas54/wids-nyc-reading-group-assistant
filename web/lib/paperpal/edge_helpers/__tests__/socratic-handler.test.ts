@@ -1,6 +1,7 @@
 // Behavior tests for the analyze-socratic Edge Function handler. They load
 // the real Deno entrypoint with Deno.serve stubbed, as socratic-deadline
-// does, and check each response the handler can give.
+// does, and check each POST response and its error code. They do not cover
+// the OPTIONS preflight (handlePreflight in _shared/cors.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolve } from "node:path";
 
@@ -97,6 +98,14 @@ describe("analyze-socratic — request checks", () => {
     expect(await call(post(raw))).toEqual({ status: 400, body: { error: "invalid_json" } });
   });
 
+  it("sends CORS headers with the 400 for a null body, so the browser can read it", async () => {
+    const origin = "https://preview.example.vercel.app";
+    const res = await handler(post("null", { headers: { Origin: origin } }));
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    expect(await res.json()).toEqual({ error: "invalid_json" });
+  });
+
   it.each([
     [{ paper_id: "7" }, "paper_id_required"],
     [{ paper_id: 0 }, "paper_id_required"],
@@ -181,10 +190,11 @@ describe("analyze-socratic — turn", () => {
   });
 
   it("records the turn with the member and the provider result", async () => {
+    mocks.memberId.mockResolvedValue(42);
     await call(post(valid));
     expect(mocks.insert).toHaveBeenCalledWith({
       paper_id: 7,
-      member_id: 7,
+      member_id: 42,
       prompt_id: "p1",
       turn_number: 2,
       user_response: "A.",
