@@ -13,6 +13,8 @@ vi.mock("../actions", () => ({
   requestAvailabilityReminder: (...args: unknown[]) => requestAvailabilityReminder(...args),
 }));
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 afterEach(cleanup);
 beforeEach(() => {
   scheduleMeeting.mockReset();
@@ -124,7 +126,7 @@ describe("SchedulePage", () => {
       location: "Brooklyn Public Library, Central branch",
     });
     expect(screen.getByText(/Thu, Oct 15 · 7:30 PM/)).toBeInTheDocument();
-    expect(screen.getByText(/still need to go out/)).toBeInTheDocument();
+    expect(screen.getByText(/Some invitations need attention/)).toBeInTheDocument();
   });
 
   it("clears a field's error when that field is edited, and only then", async () => {

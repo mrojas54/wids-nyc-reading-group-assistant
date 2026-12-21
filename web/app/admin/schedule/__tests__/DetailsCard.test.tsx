@@ -154,7 +154,7 @@ describe("DetailsCard", () => {
     });
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.getByText(/Thu, Oct 15 · 7:30 PM/)).toBeInTheDocument();
-    expect(screen.getByText(/The invite is on its way to all 10 members/)).toBeInTheDocument();
+    expect(screen.getByText(/Google accepted the calendar invitations and RSVP emails for all 10 members/)).toBeInTheDocument();
     expect(screen.getByLabelText("Start time")).toBeDisabled();
     expect(screen.getByLabelText("Location")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Schedule and send invite/ })).toBeNull();
@@ -164,14 +164,14 @@ describe("DetailsCard", () => {
     renderCard({
       result: { ok: true, scheduledAt: "2026-10-15T23:30:00.000Z", inviteSent: true, total: 1 },
     });
-    expect(screen.getByText(/The invite is on its way to the 1 active member\./)).toBeInTheDocument();
+    expect(screen.getByText(/Google accepted the calendar invitation and RSVP email for the 1 active member\./)).toBeInTheDocument();
   });
 
   it("points at the event log when the invite did not go out", () => {
     renderCard({
       result: { ok: true, scheduledAt: "2026-10-15T23:30:00.000Z", inviteSent: false, total: 10 },
     });
-    expect(screen.getByText(/still need to go out/)).toBeInTheDocument();
+    expect(screen.getByText(/Some invitations need attention/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "event log" })).toHaveAttribute("href", "/admin/logs");
   });
 });

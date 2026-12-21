@@ -17,8 +17,8 @@ export function BookedBanner({ booking }: { booking: ScheduledBooking }) {
         inviteSentLine(booking.total)
       ) : (
         <>
-          Meeting saved. The calendar invite and RSVP email still need to go out — we logged it in
-          the <Link href="/admin/logs">event log</Link>.
+          Meeting saved. Some invitations need attention. Review invitation progress below and
+          the <Link href="/admin/logs">event log</Link> before retrying.
         </>
       )}
     </Banner>

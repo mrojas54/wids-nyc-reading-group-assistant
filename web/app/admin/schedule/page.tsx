@@ -5,9 +5,11 @@ import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { loadSchedulePoll } from "@/lib/schedule/loadPoll";
 import { nyDayKey } from "@/lib/time";
 import { SchedulePage } from "./SchedulePage";
+import { loadInvitationBookings } from "@/lib/schedule/invitationBookings";
 import "./schedule.css";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export const metadata = {
   title: "Schedule the next meeting — /admin/schedule",
@@ -29,6 +31,7 @@ export default async function AdminSchedulePage() {
   // Cross-roster availability is select-own under RLS; the service client is
   // the only way to read the whole poll. Safe here: we are past the gate.
   const data = await loadSchedulePoll(createSupabaseServiceClient());
+  const invitationBookings = await loadInvitationBookings();
 
   return (
     <SchedulePage
@@ -41,6 +44,8 @@ export default async function AdminSchedulePage() {
       defaultLocation={data.defaultLocation}
       pollClosesAt={data.pollClosesAt}
       todayKey={nyDayKey(new Date())}
+      invitationBookings={invitationBookings}
+      now={new Date().toISOString()}
     />
   );
 }

@@ -28,6 +28,8 @@ import { resultAfterEdit } from "@/lib/schedule/details";
 import { PaperHero } from "./PaperHero";
 import { BookedBanner, PartialSaveBanner } from "./BookingOutcome";
 import { clearDraft, DEFAULT_TIME, readDraft, writeDraft } from "./draft";
+import { InvitationBookings } from "./InvitationBookings";
+import type { InvitationBooking } from "@/lib/schedule/invitationBookings";
 
 export type SchedulePageProps = {
   viewerName: string | null;
@@ -41,6 +43,8 @@ export type SchedulePageProps = {
   pollClosesAt: string | null;
   /** NY "today" as YYYY-MM-DD — the month to show when the poll is empty. */
   todayKey: string;
+  invitationBookings?: InvitationBooking[];
+  now?: string;
 };
 
 export function SchedulePage(props: SchedulePageProps) {
@@ -77,6 +81,7 @@ export function SchedulePage(props: SchedulePageProps) {
           </p>
         </div>
         {shown && (shown.ok ? <BookedBanner booking={shown} /> : <PartialSaveBanner message={shown.message} />)}
+        <InvitationBookings bookings={props.invitationBookings ?? []} now={props.now ?? `${props.todayKey}T00:00:00.000Z`} />
         {props.meeting ? (
           <Scheduler {...props} meeting={props.meeting} onSaved={setOutcome} />
         ) : (

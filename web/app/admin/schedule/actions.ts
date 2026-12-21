@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { requireOperatorRole } from "@/lib/auth/requireOperatorRole";
-import { createSupabaseServiceClient } from "@/lib/supabase/service";
+import { createSchedulingServiceClient } from "@/lib/schedule/invitationStore";
+import { googleInviteConfig } from "@/lib/schedule/google";
 import { logServerAction } from "@/lib/log";
 import { nyDayAtTime, nyDayKey } from "@/lib/time";
 import { createCalendarEventAndSendInvites } from "@/lib/schedule/invites";
@@ -18,7 +19,7 @@ import {
 
 export type { ScheduleInput, ScheduleResult };
 
-type Svc = ReturnType<typeof createSupabaseServiceClient>;
+type Svc = ReturnType<typeof createSchedulingServiceClient>;
 
 async function gate(): Promise<{ ok: true; actor: string } | { ok: false; message: string }> {
   try {
@@ -44,7 +45,7 @@ function revalidateBookingPages(): void {
 async function loadBookableMeeting(svc: Svc, meetingId: number) {
   const { data: meeting, error } = await svc
     .from("meetings")
-    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, members:leader_id(name), papers:paper_id(title)")
+    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, calendar_event_id, members:leader_id(name), papers:paper_id(title)")
     .eq("id", meetingId)
     .maybeSingle();
   if (error || !meeting) return { ok: false, message: "We couldn't find that meeting." } as const;
@@ -96,8 +97,8 @@ async function openRsvps(
  * Book the reading group: the same row changes /wids-schedule-reading-group
  * Step 6 makes (scheduled_at, location, status='scheduled', an attendance row
  * per active member), then the calendar event and RSVP email through
- * createCalendarEventAndSendInvites — which is a stub today, so the action
- * logs `needs_action` and tells the caller the invite did not go out.
+ * createCalendarEventAndSendInvites. Receipts are persisted before success;
+ * a partial send remains visible after reload and can be resumed safely.
  *
  * Service client for every write: meetings and meeting_attendance have no
  * member-facing INSERT/UPDATE policy (migrations 008, 030).
@@ -110,19 +111,25 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   if ("ok" in fields) return fields;
   const { day, time, location } = fields;
 
-  const svc = createSupabaseServiceClient();
+  const svc = createSchedulingServiceClient();
   const meeting = await loadBookableMeeting(svc, input.meetingId);
   if ("ok" in meeting) return meeting;
   const eveningProblem = await checkEvening(svc, meeting.id, day);
   if (eveningProblem) return eveningProblem;
 
   const scheduledAt = nyDayAtTime(day, time.hour, time.minute);
+  if (new Date(scheduledAt).getTime() <= Date.now()) {
+    return { ok: false, message: "Choose a future evening for the meeting.", field: "day" };
+  }
+  try { googleInviteConfig(); } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Invitation sending is not configured." };
+  }
 
   // status='prep' in the WHERE makes a double submit a no-op instead of a
   // second booking; zero rows back means someone else got there first.
   const { data: updated, error: updateError } = await svc
     .from("meetings")
-    .update({ scheduled_at: scheduledAt, location, status: "scheduled" })
+    .update({ scheduled_at: scheduledAt, location, status: "scheduled", portal_invite_status: "pending" })
     .eq("id", meeting.id)
     .eq("status", "prep")
     .select("id");
@@ -134,7 +141,18 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     return { ok: false, message: "This meeting was already scheduled." };
   }
 
-  const rsvps = await openRsvps(svc, meeting.id, auth.actor);
+  return deliverInvitations(svc, meeting, scheduledAt, location, auth.actor);
+}
+
+type InvitationMeeting = {
+  id: number;
+  calendar_event_id?: string | null;
+  papers: { title: string } | null;
+  members: { name: string } | null;
+};
+
+async function deliverInvitations(svc: Svc, meeting: InvitationMeeting, scheduledAt: string, location: string, actor: string): Promise<ScheduleResult> {
+  const rsvps = await openRsvps(svc, meeting.id, actor);
   if (!rsvps.ok) {
     // The date is saved even though a later step failed, so the pages that
     // show it must not keep serving the old "in prep" state.
@@ -150,12 +168,8 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     paperTitle: meeting.papers?.title ?? null,
     leaderName: meeting.members?.name ?? null,
     attendeeEmails: members.map((m) => m.email),
+    calendarEventId: meeting.calendar_event_id,
   });
-
-  // When the stub is replaced, persist invite.calendarEventId /
-  // invite.calendarHtmlLink onto the row here (migration 028 columns). The
-  // generated database.types.ts predates that migration, so the write is
-  // left to the same change that regenerates the types.
 
   await logServerAction(
     "scheduleMeeting",
@@ -163,13 +177,15 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     bookingLogSummary({ meetingId: meeting.id, scheduledAt, location, attendees: members.length, invite }),
     undefined,
     {
-      actor: auth.actor,
+      actor,
       metadata: {
         kind: "schedule_meeting",
         meeting_id: meeting.id,
         scheduled_at: scheduledAt,
         location,
         invite_sent: invite.sent,
+        provider_accepted: invite.sent,
+        recipient_delivery_verified: false,
         attendees: members.length,
       },
     },
@@ -177,6 +193,26 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
 
   revalidateBookingPages();
   return { ok: true, scheduledAt, inviteSent: invite.sent, total: members.length };
+}
+
+/** Only resumes a portal booking, with date/venue/roster read server-side. */
+export async function retryMeetingInvitations(meetingId: number): Promise<ScheduleResult> {
+  const auth = await gate();
+  if (!auth.ok) return auth;
+  const svc = createSchedulingServiceClient();
+  const { data: meeting, error } = await svc.from("meetings")
+    .select("id, type, status, planned_by_admin_id, scheduled_at, location, calendar_event_id, portal_invite_status, members:leader_id(name), papers:paper_id(title)")
+    .eq("id", meetingId).maybeSingle();
+  if (error || !meeting || meeting.type !== "reading_group" || meeting.status !== "scheduled"
+    || meeting.planned_by_admin_id == null || !meeting.portal_invite_status
+    || !meeting.scheduled_at || !meeting.location || !meeting.papers || !meeting.members) {
+    return { ok: false, message: "This meeting has no portal invitation to resume." };
+  }
+  if (new Date(meeting.scheduled_at).getTime() <= Date.now()) return { ok: false, message: "This meeting has already started. Review invitations in the event log." };
+  try { googleInviteConfig(); } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Invitation sending is not configured." };
+  }
+  return deliverInvitations(svc, meeting, meeting.scheduled_at, meeting.location, auth.actor);
 }
 
 export type ReminderResult =
@@ -194,7 +230,7 @@ export async function requestAvailabilityReminder(meetingId: number): Promise<Re
   const auth = await gate();
   if (!auth.ok) return auth;
 
-  const svc = createSupabaseServiceClient();
+  const svc = createSchedulingServiceClient();
   const { data: meeting } = await svc
     .from("meetings")
     .select("id, status")

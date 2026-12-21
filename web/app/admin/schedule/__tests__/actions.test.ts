@@ -1,15 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { call, fail, fakeSupabase, has, ok, type Query, type Response } from "@/lib/schedule/__tests__/fakeSupabase";
 import { nyDayAtTime, nyDayKey } from "@/lib/time";
 
 // actions.ts pulls in next/cache, the operator gate, the service client and
 // the command_log writer: all mocked, so these tests exercise only the
 // action's own validation, write order and logging.
-const { logServerAction, revalidatePath, requireOperatorRole } = vi.hoisted(() => ({
+const { logServerAction, revalidatePath, requireOperatorRole, createCalendarEventAndSendInvites, googleInviteConfig } = vi.hoisted(() => ({
   logServerAction: vi.fn(),
   revalidatePath: vi.fn(),
   requireOperatorRole: vi.fn(),
+  createCalendarEventAndSendInvites: vi.fn(),
+  googleInviteConfig: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/schedule/invites", () => ({ createCalendarEventAndSendInvites }));
+vi.mock("@/lib/schedule/google", () => ({ googleInviteConfig }));
 vi.mock("@/lib/log", () => ({ logServerAction }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/auth/requireOperatorRole", () => ({ requireOperatorRole }));
@@ -19,7 +24,7 @@ vi.mock("@/lib/supabase/service", () => ({
   createSupabaseServiceClient: () => svc.client,
 }));
 
-import { requestAvailabilityReminder, scheduleMeeting } from "../actions";
+import { requestAvailabilityReminder, retryMeetingInvitations, scheduleMeeting } from "../actions";
 
 const PREP_MEETING = {
   id: 41,
@@ -66,12 +71,18 @@ const queriesOn = (table: string) => svc.queries.filter((q) => q.table === table
 const updateQuery = () => queriesOn("meetings").find((q) => has(q, "update"));
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
+  googleInviteConfig.mockReset();
+  createCalendarEventAndSendInvites.mockReset();
+  createCalendarEventAndSendInvites.mockResolvedValue({ sent: false, reason: "Integration needs attention." });
   logServerAction.mockReset();
   revalidatePath.mockReset();
   requireOperatorRole.mockReset();
   requireOperatorRole.mockResolvedValue({ userId: "u-1" });
   setup();
 });
+afterEach(() => vi.useRealTimers());
 
 describe("scheduleMeeting", () => {
   it("refuses anyone the operator gate rejects, before touching the database", async () => {
@@ -98,7 +109,7 @@ describe("scheduleMeeting", () => {
 
     const update = updateQuery();
     expect(call(update, "update")).toEqual([
-      { scheduled_at: scheduledAt, location: "Think Coffee", status: "scheduled" },
+      { scheduled_at: scheduledAt, location: "Think Coffee", status: "scheduled", portal_invite_status: "pending" },
     ]);
     // status='prep' in the WHERE is what makes a double submit a no-op.
     expect(update?.calls.filter((c) => c.method === "eq").map((c) => c.args)).toEqual([
@@ -127,6 +138,26 @@ describe("scheduleMeeting", () => {
       "/me/rsvps",
       "/admin/schedule",
     ]);
+  });
+
+  it("reports provider acceptance only after the sender saves its receipts", async () => {
+    createCalendarEventAndSendInvites.mockResolvedValue({ sent: true, calendarEventId: "event-41", calendarHtmlLink: "https://calendar.google.com/event/41" });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, inviteSent: true });
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ meetingId: 41, attendeeEmails: ROSTER.map((m) => m.email) }));
+    expect(logServerAction.mock.calls[0][1]).toBe("success");
+  });
+
+  it("does not save a booking when sender configuration is missing", async () => {
+    googleInviteConfig.mockImplementation(() => { throw new Error("Sender not configured."); });
+    expect(await scheduleMeeting(INPUT)).toEqual({ ok: false, message: "Sender not configured." });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("rejects a past meeting before saving it", async () => {
+    vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+    expect(await scheduleMeeting(INPUT)).toEqual({ ok: false, message: "Choose a future evening for the meeting.", field: "day" });
+    expect(updateQuery()).toBeUndefined();
   });
 
   it("skips the attendance upsert when the roster is empty", async () => {
@@ -223,6 +254,33 @@ describe("scheduleMeeting", () => {
     expect(revalidatePath.mock.calls.map((c) => c[0])).toEqual(
       saved ? ["/dashboard", "/me/rsvps", "/admin/schedule"] : [],
     );
+  });
+});
+
+describe("retryMeetingInvitations", () => {
+  const booked = { ...PREP_MEETING, status: "scheduled", scheduled_at: "2026-10-15T23:00:00Z", location: "Think Coffee", calendar_event_id: "readinggroup41", portal_invite_status: "needs_action" };
+  it("requires the operator role before any reads or sends", async () => {
+    requireOperatorRole.mockRejectedValue(new Error("forbidden"));
+    expect((await retryMeetingInvitations(41)).ok).toBe(false);
+    expect(svc.queries).toHaveLength(0);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+  it("resumes the saved booking, without rescheduling or clearing RSVPs", async () => {
+    setup({ meeting: ok(booked) });
+    await retryMeetingInvitations(41);
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ scheduledAt: booked.scheduled_at, location: booked.location, calendarEventId: booked.calendar_event_id }));
+    expect(call(queriesOn("meeting_attendance")[0], "upsert")?.[1]).toEqual({ onConflict: "meeting_id,member_id", ignoreDuplicates: true });
+  });
+  it.each([
+    { ...booked, portal_invite_status: null },
+    { ...booked, planned_by_admin_id: null },
+    { ...booked, status: "prep" },
+    { ...booked, scheduled_at: "2026-09-15T23:00:00Z" },
+  ])("does not send for a historical, unowned, prep or past booking", async (meeting) => {
+    setup({ meeting: ok(meeting) });
+    expect((await retryMeetingInvitations(41)).ok).toBe(false);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
   });
 });
 
