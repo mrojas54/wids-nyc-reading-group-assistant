@@ -38,6 +38,7 @@ END $$;
 RESET ROLE;
 
 -- Restrictive denial survives an accidental future grant/allow policy.
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT ON public.meeting_invitation_deliveries TO anon, authenticated;
 CREATE POLICY fixture_allow_all ON public.meeting_invitation_deliveries
   FOR SELECT TO anon, authenticated USING (true);
