@@ -4,7 +4,8 @@
 // (migration 031), so the operator's cross-roster view cannot be read through
 // the session client. The route is behind requireOperatorRole before this runs.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Tables } from "@/lib/database.types";
+import type { Tables } from "@/lib/database.types";
+import type { SchedulingDatabase } from "./schema";
 import { isDayBlackedOut } from "@/lib/blackout";
 import { nyDayKey } from "@/lib/time";
 import { pollWindowFrom, type PollMember, type PollResponse, type PollWindow } from "./poll";
@@ -24,6 +25,7 @@ export type ScheduleMeeting = {
   leader_id: number | null;
   leader_name: string | null;
   paper: SchedulePaper | null;
+  testOnly?: boolean;
 };
 
 export type SchedulePageData = {
@@ -44,6 +46,7 @@ export type SchedulePageData = {
 // Same row shape trick as lib/queries/: land the embedded select in a typed
 // alias so a renamed column in the select string is a compile error here.
 type PrepMeetingRow = Pick<Tables<"meetings">, "id" | "created_at" | "leader_id" | "paper_id"> & {
+  test_recipient_id: number | null;
   members: Pick<Tables<"members">, "name"> | null;
   papers:
     | (Pick<Tables<"papers">, "id" | "title" | "authors" | "year" | "url"> & {
@@ -71,7 +74,7 @@ export function pollClosesAt(meeting: Pick<ScheduleMeeting, "created_at">): stri
 }
 
 export async function loadSchedulePoll(
-  svc: SupabaseClient<Database>,
+  svc: SupabaseClient<SchedulingDatabase>,
 ): Promise<SchedulePageData> {
   // planned_by_admin_id IS NOT NULL is the cycle's canonical reading group —
   // the same filter /wids-schedule-reading-group Step 1 uses, so this page and
@@ -80,7 +83,7 @@ export async function loadSchedulePoll(
   const { data: meetingRow, error: meetingError } = await svc
     .from("meetings")
     .select(
-      "id, created_at, leader_id, paper_id, members:leader_id(name), papers:paper_id(id, title, authors, year, url, paper_companions(paper_id))",
+      "id, created_at, leader_id, paper_id, test_recipient_id, members:leader_id(name), papers:paper_id(id, title, authors, year, url, paper_companions(paper_id))",
     )
     .eq("type", "reading_group")
     .eq("status", "prep")
@@ -92,13 +95,16 @@ export async function loadSchedulePoll(
   if (meetingError) throw new Error(`loadSchedulePoll.meeting: ${meetingError.message}`);
   const row: PrepMeetingRow | null = meetingRow;
 
+  let rosterQuery = svc.from("members").select("id, name").eq("active", true).order("name", { ascending: true });
+  if (row?.test_recipient_id != null) rosterQuery = rosterQuery.eq("id", row.test_recipient_id);
   const [membersRes, lastVenueRes] = await Promise.all([
-    svc.from("members").select("id, name").eq("active", true).order("name", { ascending: true }),
+    rosterQuery,
     svc
       .from("meetings")
       .select("location")
       .eq("type", "reading_group")
       .in("status", ["scheduled", "done"])
+      .is("test_recipient_id", null)
       .not("location", "is", null)
       .order("scheduled_at", { ascending: false, nullsFirst: false })
       .limit(1)
@@ -148,6 +154,7 @@ export async function loadSchedulePoll(
       created_at: row.created_at,
       leader_id: row.leader_id,
       leader_name: row.members?.name ?? null,
+      ...(row.test_recipient_id != null ? { testOnly: true } : {}),
       paper: row.papers
         ? {
             id: row.papers.id,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/database.types";
+import type { SchedulingDatabase } from "../schema";
 import { call, fail, fakeSupabase, has, ok, type Query, type Response } from "./fakeSupabase";
 import { loadSchedulePoll, pollClosesAt } from "../loadPoll";
 
@@ -55,7 +55,7 @@ function setup(o: Overrides = {}) {
   });
 }
 
-const load = () => loadSchedulePoll(svc.client as unknown as SupabaseClient<Database>);
+const load = () => loadSchedulePoll(svc.client as unknown as SupabaseClient<SchedulingDatabase>);
 
 beforeEach(() => setup());
 

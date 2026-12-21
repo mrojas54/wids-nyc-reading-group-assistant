@@ -1,7 +1,7 @@
 import type { Database } from "@/lib/database.types";
 import type { EmailStatus } from "./invites";
 
-// Scoped additive overlay for migration 041, until types are regenerated
+// Scoped additive overlay for migrations 041-042, until types are regenerated
 // against an applied schema. Keep the generated baseline file untouched.
 type Meeting = Database["public"]["Tables"]["meetings"];
 export type PortalInviteStatus = "pending" | "accepted" | "needs_action";
@@ -13,9 +13,9 @@ export type SchedulingDatabase = Omit<Database, "public"> & {
   public: Omit<Database["public"], "Tables"> & {
     Tables: Omit<Database["public"]["Tables"], "meetings"> & {
       meetings: {
-        Row: Meeting["Row"] & { portal_invite_status: PortalInviteStatus | null };
-        Insert: Meeting["Insert"] & { portal_invite_status?: PortalInviteStatus | null };
-        Update: Meeting["Update"] & { portal_invite_status?: PortalInviteStatus | null };
+        Row: Meeting["Row"] & { portal_invite_status: PortalInviteStatus | null; test_recipient_id: number | null };
+        Insert: Meeting["Insert"] & { portal_invite_status?: PortalInviteStatus | null; test_recipient_id?: number | null };
+        Update: Meeting["Update"] & { portal_invite_status?: PortalInviteStatus | null; test_recipient_id?: number | null };
         Relationships: Meeting["Relationships"];
       };
       meeting_invitation_deliveries: {

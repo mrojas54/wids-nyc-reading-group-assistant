@@ -126,6 +126,7 @@ export function detailsView(input: DetailsInput): DetailsView {
   const readyToBook = meeting.leader_id != null && meeting.paper != null;
 
   const notes = leaderNotes(meeting, poll, selected);
+  if (meeting.testOnly) notes.unshift("Test meeting — only the designated test recipient will be invited.");
   if (!readyToBook) notes.push("Pick a leader and paper first — /wids-pick-leader and /wids-find-paper.");
 
   const locked = isLocked(result);

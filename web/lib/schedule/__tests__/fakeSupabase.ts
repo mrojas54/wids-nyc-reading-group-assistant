@@ -6,7 +6,7 @@ export type Call = { method: string; args: unknown[] };
 export type Query = { table: string; calls: Call[] };
 export type Response = { data: unknown; error: { message: string } | null };
 
-const CHAIN_METHODS = ["select", "eq", "in", "not", "order", "limit", "update", "upsert", "insert"];
+const CHAIN_METHODS = ["select", "eq", "in", "is", "not", "order", "limit", "update", "upsert", "insert"];
 
 export function fakeSupabase(respond: (q: Query) => Response) {
   const queries: Query[] = [];

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireOperatorRole } from "@/lib/auth/requireOperatorRole";
 import { UnauthorizedError, ForbiddenError } from "@/lib/suggest/types";
-import { createSupabaseServiceClient } from "@/lib/supabase/service";
+import { createSchedulingServiceClient } from "@/lib/schedule/invitationStore";
 import { loadSchedulePoll } from "@/lib/schedule/loadPoll";
 import { nyDayKey } from "@/lib/time";
 import { SchedulePage } from "./SchedulePage";
@@ -30,7 +30,7 @@ export default async function AdminSchedulePage() {
 
   // Cross-roster availability is select-own under RLS; the service client is
   // the only way to read the whole poll. Safe here: we are past the gate.
-  const data = await loadSchedulePoll(createSupabaseServiceClient());
+  const data = await loadSchedulePoll(createSchedulingServiceClient());
   const invitationBookings = await loadInvitationBookings();
 
   return (

@@ -45,7 +45,7 @@ function revalidateBookingPages(): void {
 async function loadBookableMeeting(svc: Svc, meetingId: number) {
   const { data: meeting, error } = await svc
     .from("meetings")
-    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, calendar_event_id, members:leader_id(name), papers:paper_id(title)")
+    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, calendar_event_id, test_recipient_id, members:leader_id(name), papers:paper_id(title)")
     .eq("id", meetingId)
     .maybeSingle();
   if (error || !meeting) return { ok: false, message: "We couldn't find that meeting." } as const;
@@ -71,16 +71,22 @@ async function openRsvps(
   svc: Svc,
   meetingId: number,
   actor: string,
+  testRecipientId?: number | null,
 ): Promise<{ ok: true; members: Array<{ id: number; email: string }> } | ScheduleFailure> {
-  const { data: roster, error: rosterError } = await svc
+  let query = svc
     .from("members")
     .select("id, email")
     .eq("active", true);
+  if (testRecipientId != null) query = query.eq("id", testRecipientId);
+  const { data: roster, error: rosterError } = await query;
   if (rosterError) {
     await logFailure(meetingId, ": roster", rosterError.message, actor);
     return { ok: false, message: "Saved the date, but couldn't read the roster for the invite.", saved: true };
   }
   const members = roster ?? [];
+  if (testRecipientId != null && (members.length !== 1 || members[0].id !== testRecipientId)) {
+    return { ok: false, saved: true, message: "The test recipient could not be resolved. No invitations were sent." };
+  }
   if (members.length === 0) return { ok: true, members };
   const { error } = await svc.from("meeting_attendance").upsert(
     members.map((m) => ({ meeting_id: meetingId, member_id: m.id, rsvp_status: "no_response" })),
@@ -146,13 +152,14 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
 
 type InvitationMeeting = {
   id: number;
+  test_recipient_id?: number | null;
   calendar_event_id?: string | null;
   papers: { title: string } | null;
   members: { name: string } | null;
 };
 
 async function deliverInvitations(svc: Svc, meeting: InvitationMeeting, scheduledAt: string, location: string, actor: string): Promise<ScheduleResult> {
-  const rsvps = await openRsvps(svc, meeting.id, actor);
+  const rsvps = await openRsvps(svc, meeting.id, actor, meeting.test_recipient_id);
   if (!rsvps.ok) {
     // The date is saved even though a later step failed, so the pages that
     // show it must not keep serving the old "in prep" state.
@@ -165,7 +172,7 @@ async function deliverInvitations(svc: Svc, meeting: InvitationMeeting, schedule
     meetingId: meeting.id,
     scheduledAt,
     location,
-    paperTitle: meeting.papers?.title ?? null,
+    paperTitle: meeting.test_recipient_id != null ? `TEST — ${meeting.papers?.title ?? "Reading group"}` : meeting.papers?.title ?? null,
     leaderName: meeting.members?.name ?? null,
     attendeeEmails: members.map((m) => m.email),
     calendarEventId: meeting.calendar_event_id,
@@ -201,7 +208,7 @@ export async function retryMeetingInvitations(meetingId: number): Promise<Schedu
   if (!auth.ok) return auth;
   const svc = createSchedulingServiceClient();
   const { data: meeting, error } = await svc.from("meetings")
-    .select("id, type, status, planned_by_admin_id, scheduled_at, location, calendar_event_id, portal_invite_status, members:leader_id(name), papers:paper_id(title)")
+    .select("id, type, status, planned_by_admin_id, scheduled_at, location, calendar_event_id, portal_invite_status, test_recipient_id, members:leader_id(name), papers:paper_id(title)")
     .eq("id", meetingId).maybeSingle();
   if (error || !meeting || meeting.type !== "reading_group" || meeting.status !== "scheduled"
     || meeting.planned_by_admin_id == null || !meeting.portal_invite_status
