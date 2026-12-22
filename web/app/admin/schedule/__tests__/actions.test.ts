@@ -147,6 +147,57 @@ describe("scheduleMeeting", () => {
     expect(logServerAction.mock.calls[0][1]).toBe("success");
   });
 
+  const acceptedBooking = {
+    ...PREP_MEETING, status: "scheduled", scheduled_at: "2026-10-15T23:00:00+00:00",
+    location: "Think Coffee", portal_invite_status: "accepted", calendar_event_id: "event-41",
+    calendar_html_link: "https://calendar.google.com/event/41",
+    meeting_invitation_deliveries: [{ status: "sent" }, { status: "sent" }],
+  };
+
+  it("returns the saved confirmation for an identical repeated booking without sending again", async () => {
+    setup({ meeting: ok(acceptedBooking) });
+    expect(await scheduleMeeting(INPUT)).toEqual({
+      ok: true, scheduledAt: acceptedBooking.scheduled_at, inviteSent: true, total: 2,
+    });
+    expect(updateQuery()).toBeUndefined();
+    expect(queriesOn("meeting_attendance")).toHaveLength(0);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/schedule");
+  });
+
+  it.each(["pending", "needs_action"])("keeps a repeated %s booking saved and locked without another send", async (status) => {
+    setup({ meeting: ok({ ...acceptedBooking, portal_invite_status: status }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm a different date or venue as the requested booking", async () => {
+    setup({ meeting: ok({ ...acceptedBooking, location: "Another venue" }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("does not turn incomplete delivery receipts into an accepted confirmation", async () => {
+    setup({ meeting: ok({ ...acceptedBooking, meeting_invitation_deliveries: [{ status: "unknown" }] }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("reads the winner's saved confirmation when a concurrent booking wins the guarded update", async () => {
+    let reads = 0;
+    svc = fakeSupabase((q) => {
+      if (q.table === "meetings") return has(q, "update") ? ok([]) : ok(reads++ === 0 ? PREP_MEETING : acceptedBooking);
+      if (q.table === "availability") return ok([{ range_start: OCT_15_6PM }]);
+      if (q.table === "blackout_periods") return ok([]);
+      throw new Error(`unexpected table ${q.table}`);
+    });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, inviteSent: true, total: 2 });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+    expect(queriesOn("meeting_attendance")).toHaveLength(0);
+  });
+
   it("restricts a test meeting to its saved recipient instead of the active roster", async () => {
     setup({ meeting: ok({ ...PREP_MEETING, test_recipient_id: 2 }), roster: ok([ROSTER[1]]) });
     expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, total: 1 });
