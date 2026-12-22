@@ -1,15 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { call, fail, fakeSupabase, has, ok, type Query, type Response } from "@/lib/schedule/__tests__/fakeSupabase";
 import { nyDayAtTime, nyDayKey } from "@/lib/time";
 
 // actions.ts pulls in next/cache, the operator gate, the service client and
 // the command_log writer: all mocked, so these tests exercise only the
 // action's own validation, write order and logging.
-const { logServerAction, revalidatePath, requireOperatorRole } = vi.hoisted(() => ({
+const { logServerAction, revalidatePath, requireOperatorRole, createCalendarEventAndSendInvites, googleInviteConfig } = vi.hoisted(() => ({
   logServerAction: vi.fn(),
   revalidatePath: vi.fn(),
   requireOperatorRole: vi.fn(),
+  createCalendarEventAndSendInvites: vi.fn(),
+  googleInviteConfig: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/schedule/invites", () => ({ createCalendarEventAndSendInvites }));
+vi.mock("@/lib/schedule/google", () => ({ googleInviteConfig }));
 vi.mock("@/lib/log", () => ({ logServerAction }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/auth/requireOperatorRole", () => ({ requireOperatorRole }));
@@ -19,7 +24,7 @@ vi.mock("@/lib/supabase/service", () => ({
   createSupabaseServiceClient: () => svc.client,
 }));
 
-import { requestAvailabilityReminder, scheduleMeeting } from "../actions";
+import { requestAvailabilityReminder, retryMeetingInvitations, scheduleMeeting } from "../actions";
 
 const PREP_MEETING = {
   id: 41,
@@ -66,12 +71,18 @@ const queriesOn = (table: string) => svc.queries.filter((q) => q.table === table
 const updateQuery = () => queriesOn("meetings").find((q) => has(q, "update"));
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
+  googleInviteConfig.mockReset();
+  createCalendarEventAndSendInvites.mockReset();
+  createCalendarEventAndSendInvites.mockResolvedValue({ sent: false, reason: "Integration needs attention." });
   logServerAction.mockReset();
   revalidatePath.mockReset();
   requireOperatorRole.mockReset();
   requireOperatorRole.mockResolvedValue({ userId: "u-1" });
   setup();
 });
+afterEach(() => vi.useRealTimers());
 
 describe("scheduleMeeting", () => {
   it("refuses anyone the operator gate rejects, before touching the database", async () => {
@@ -98,7 +109,7 @@ describe("scheduleMeeting", () => {
 
     const update = updateQuery();
     expect(call(update, "update")).toEqual([
-      { scheduled_at: scheduledAt, location: "Think Coffee", status: "scheduled" },
+      { scheduled_at: scheduledAt, location: "Think Coffee", status: "scheduled", portal_invite_status: "pending" },
     ]);
     // status='prep' in the WHERE is what makes a double submit a no-op.
     expect(update?.calls.filter((c) => c.method === "eq").map((c) => c.args)).toEqual([
@@ -127,6 +138,92 @@ describe("scheduleMeeting", () => {
       "/me/rsvps",
       "/admin/schedule",
     ]);
+  });
+
+  it("reports provider acceptance only after the sender saves its receipts", async () => {
+    createCalendarEventAndSendInvites.mockResolvedValue({ sent: true, calendarEventId: "event-41", calendarHtmlLink: "https://calendar.google.com/event/41" });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, inviteSent: true });
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ meetingId: 41, attendeeEmails: ROSTER.map((m) => m.email) }));
+    expect(logServerAction.mock.calls[0][1]).toBe("success");
+  });
+
+  const acceptedBooking = {
+    ...PREP_MEETING, status: "scheduled", scheduled_at: "2026-10-15T23:00:00+00:00",
+    location: "Think Coffee", portal_invite_status: "accepted", calendar_event_id: "event-41",
+    calendar_html_link: "https://calendar.google.com/event/41",
+    meeting_invitation_deliveries: [{ status: "sent" }, { status: "sent" }],
+  };
+
+  it("returns the saved confirmation for an identical repeated booking without sending again", async () => {
+    setup({ meeting: ok(acceptedBooking) });
+    expect(await scheduleMeeting(INPUT)).toEqual({
+      ok: true, scheduledAt: acceptedBooking.scheduled_at, inviteSent: true, total: 2,
+    });
+    expect(updateQuery()).toBeUndefined();
+    expect(queriesOn("meeting_attendance")).toHaveLength(0);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledWith("/admin/schedule");
+  });
+
+  it.each(["pending", "needs_action"])("keeps a repeated %s booking saved and locked without another send", async (status) => {
+    setup({ meeting: ok({ ...acceptedBooking, portal_invite_status: status }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm a different date or venue as the requested booking", async () => {
+    setup({ meeting: ok({ ...acceptedBooking, location: "Another venue" }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("does not turn incomplete delivery receipts into an accepted confirmation", async () => {
+    setup({ meeting: ok({ ...acceptedBooking, meeting_invitation_deliveries: [{ status: "unknown" }] }) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("reads the winner's saved confirmation when a concurrent booking wins the guarded update", async () => {
+    let reads = 0;
+    svc = fakeSupabase((q) => {
+      if (q.table === "meetings") return has(q, "update") ? ok([]) : ok(reads++ === 0 ? PREP_MEETING : acceptedBooking);
+      if (q.table === "availability") return ok([{ range_start: OCT_15_6PM }]);
+      if (q.table === "blackout_periods") return ok([]);
+      throw new Error(`unexpected table ${q.table}`);
+    });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, inviteSent: true, total: 2 });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+    expect(queriesOn("meeting_attendance")).toHaveLength(0);
+  });
+
+  it("restricts a test meeting to its saved recipient instead of the active roster", async () => {
+    setup({ meeting: ok({ ...PREP_MEETING, test_recipient_id: 2 }), roster: ok([ROSTER[1]]) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: true, total: 1 });
+    const roster = queriesOn("members")[0];
+    expect(roster.calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ attendeeEmails: ["priya@example.org"], paperTitle: "TEST — Attention Is All You Need" }));
+    expect(call(queriesOn("meeting_attendance")[0], "upsert")?.[0]).toEqual([{ meeting_id: 41, member_id: 2, rsvp_status: "no_response" }]);
+  });
+
+  it("does not send a test meeting when its recipient cannot be resolved exactly", async () => {
+    setup({ meeting: ok({ ...PREP_MEETING, test_recipient_id: 2 }), roster: ok([]) });
+    expect(await scheduleMeeting(INPUT)).toMatchObject({ ok: false, saved: true });
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("does not save a booking when sender configuration is missing", async () => {
+    googleInviteConfig.mockImplementation(() => { throw new Error("Sender not configured."); });
+    expect(await scheduleMeeting(INPUT)).toEqual({ ok: false, message: "Sender not configured." });
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+
+  it("rejects a past meeting before saving it", async () => {
+    vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+    expect(await scheduleMeeting(INPUT)).toEqual({ ok: false, message: "Choose a future evening for the meeting.", field: "day" });
+    expect(updateQuery()).toBeUndefined();
   });
 
   it("skips the attendance upsert when the roster is empty", async () => {
@@ -223,6 +320,40 @@ describe("scheduleMeeting", () => {
     expect(revalidatePath.mock.calls.map((c) => c[0])).toEqual(
       saved ? ["/dashboard", "/me/rsvps", "/admin/schedule"] : [],
     );
+  });
+});
+
+describe("retryMeetingInvitations", () => {
+  const booked = { ...PREP_MEETING, status: "scheduled", scheduled_at: "2026-10-15T23:00:00Z", location: "Think Coffee", calendar_event_id: "readinggroup41", portal_invite_status: "needs_action" };
+  it("requires the operator role before any reads or sends", async () => {
+    requireOperatorRole.mockRejectedValue(new Error("forbidden"));
+    expect((await retryMeetingInvitations(41)).ok).toBe(false);
+    expect(svc.queries).toHaveLength(0);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
+  });
+  it("resumes the saved booking, without rescheduling or clearing RSVPs", async () => {
+    setup({ meeting: ok(booked) });
+    await retryMeetingInvitations(41);
+    expect(updateQuery()).toBeUndefined();
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ scheduledAt: booked.scheduled_at, location: booked.location, calendarEventId: booked.calendar_event_id }));
+    expect(call(queriesOn("meeting_attendance")[0], "upsert")?.[1]).toEqual({ onConflict: "meeting_id,member_id", ignoreDuplicates: true });
+  });
+
+  it("keeps the single-recipient boundary on a test invitation retry", async () => {
+    setup({ meeting: ok({ ...booked, test_recipient_id: 2 }), roster: ok([ROSTER[1]]) });
+    await retryMeetingInvitations(41);
+    expect(queriesOn("members")[0].calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
+    expect(createCalendarEventAndSendInvites).toHaveBeenCalledWith(expect.objectContaining({ attendeeEmails: ["priya@example.org"] }));
+  });
+  it.each([
+    { ...booked, portal_invite_status: null },
+    { ...booked, planned_by_admin_id: null },
+    { ...booked, status: "prep" },
+    { ...booked, scheduled_at: "2026-09-15T23:00:00Z" },
+  ])("does not send for a historical, unowned, prep or past booking", async (meeting) => {
+    setup({ meeting: ok(meeting) });
+    expect((await retryMeetingInvitations(41)).ok).toBe(false);
+    expect(createCalendarEventAndSendInvites).not.toHaveBeenCalled();
   });
 });
 

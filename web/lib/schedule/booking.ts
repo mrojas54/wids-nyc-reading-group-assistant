@@ -85,6 +85,6 @@ export function bookingLogSummary(args: {
   const { meetingId, scheduledAt, location, attendees, invite } = args;
   const booked = `Scheduled reading_group ${meetingId} at ${scheduledAt} at ${location}`;
   return invite.sent
-    ? `${booked}; invited ${attendees} members`
-    : `${booked} — calendar invite and RSVP email NOT sent: ${invite.reason}`;
+    ? `${booked}; Google accepted invitations for ${attendees} members; recipient delivery unverified`
+    : `${booked} — invitations NOT sent to everyone: ${invite.reason}`;
 }

@@ -1,20 +1,6 @@
-// STUB — the portal has no Google Calendar client and no email sender.
-//
-// Today a reading group is booked by /wids-schedule-reading-group, which uses
-// the Calendar MCP (Step 5: create the event, invite every active member,
-// capture `id` + `htmlLink`) and then writes those ids onto the meeting row
-// (Step 6, migration 028). The RSVP email likewise goes out through the Gmail
-// MCP as an operator-sent draft. Neither MCP is reachable from a Next.js
-// server action, so this function exists to give scheduleMeeting one named
-// seam to call — and to make the gap visible instead of silent: it returns
-// `sent: false`, the action logs `needs_action`, and /admin/logs renders that
-// row amber for the operator.
-//
-// Wiring it for real means: a Google Calendar API credential for the group's
-// calendar, an events.insert with attendees + sendUpdates, then persisting
-// calendar_event_id / calendar_html_link, then the RSVP email (templates in
-// assets/emails/template/). Keep the return shape; the UI keys its copy on it.
-
+import "server-only";
+import { connectGoogleInvites, GoogleInviteError } from "./google";
+import { invitationStore } from "./invitationStore";
 export type InviteRequest = {
   meetingId: number;
   /** ISO TIMESTAMPTZ of the start. */
@@ -23,18 +9,69 @@ export type InviteRequest = {
   paperTitle: string | null;
   leaderName: string | null;
   attendeeEmails: string[];
+  calendarEventId?: string | null;
 };
+export type CalendarReceipt = { calendarEventId: string; calendarHtmlLink: string };
+/** `sent` means provider acceptance with saved receipts, never inbox delivery. */
+export type InviteResult = ({ sent: true } & CalendarReceipt) | { sent: false; reason: string };
+export type EmailStatus = "pending" | "sending" | "sent" | "failed" | "unknown";
+export interface InviteStore {
+  prepare(id: number, emails: string[]): Promise<void>;
+  saveCalendar(id: number, event: CalendarReceipt): Promise<void>;
+  claimEmail(id: number, email: string): Promise<"claimed" | "sent" | "held">;
+  finishEmail(id: number, email: string, status: "sent" | "failed" | "unknown", messageId?: string): Promise<void>;
+  finishMeeting(id: number, status: "accepted" | "needs_action"): Promise<void>;
+}
+export interface InviteTransport {
+  ensureCalendarEvent(request: InviteRequest): Promise<CalendarReceipt>;
+  sendRsvpEmail(request: InviteRequest, email: string, event: CalendarReceipt): Promise<string>;
+}
+type Dependencies = { store: InviteStore; connect: () => Promise<InviteTransport> };
 
-export type InviteResult =
-  | { sent: true; calendarEventId: string; calendarHtmlLink: string }
-  | { sent: false; reason: string };
+export function normalizedEmails(emails: string[]): string[] {
+  const result = [...new Set(emails.map((s) => s.trim().toLowerCase()))];
+  if (result.some((s) => !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(s))) {
+    throw new Error("The active roster contains an invalid email address. Fix it before sending invitations.");
+  }
+  return result;
+}
 
 export async function createCalendarEventAndSendInvites(
-  _request: InviteRequest,
+  input: InviteRequest,
+  dependencies?: Dependencies,
 ): Promise<InviteResult> {
-  return {
-    sent: false,
-    reason:
-      "Calendar event and RSVP email are not wired in the portal yet — create the event with /wids-schedule-reading-group Step 5 and store calendar_event_id / calendar_html_link on the meeting row.",
-  };
+  let store: InviteStore | undefined;
+  try {
+    const request = { ...input, attendeeEmails: normalizedEmails(input.attendeeEmails) };
+    const deps = dependencies ?? { store: invitationStore(), connect: connectGoogleInvites };
+    store = deps.store;
+    await store.prepare(request.meetingId, request.attendeeEmails);
+    const transport = await deps.connect();
+    const event = await transport.ensureCalendarEvent(request);
+    await store.saveCalendar(request.meetingId, event);
+    let held = false;
+    for (const email of request.attendeeEmails) {
+      const claim = await store.claimEmail(request.meetingId, email);
+      if (claim === "sent") continue;
+      if (claim === "held") { held = true; continue; }
+      let messageId: string;
+      try {
+        messageId = await transport.sendRsvpEmail(request, email, event);
+      } catch (error) {
+        const status = error instanceof GoogleInviteError && error.definitelyUnsent ? "failed" : "unknown";
+        await store.finishEmail(request.meetingId, email, status);
+        throw error;
+      }
+      // A failed receipt write leaves the 'sending' claim held. Do not resend.
+      await store.finishEmail(request.meetingId, email, "sent", messageId);
+    }
+    if (held) throw new Error("Some invitation attempts need review before they can be sent again. Check the event log and the sender's Sent folder.");
+    await store.finishMeeting(request.meetingId, "accepted");
+    return { sent: true, ...event };
+  } catch (error) {
+    if (store) {
+      try { await store.finishMeeting(input.meetingId, "needs_action"); } catch { /* The pending row still records unfinished work. */ }
+    }
+    return { sent: false, reason: error instanceof Error ? error.message : "Invitations could not be completed. Check the event log." };
+  }
 }

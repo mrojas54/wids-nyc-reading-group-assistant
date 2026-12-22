@@ -13,7 +13,7 @@ export type ScheduleResult =
   | {
       ok: true;
       scheduledAt: string;
-      /** False while createCalendarEventAndSendInvites is a stub. */
+      /** Calendar and Gmail accepted the invitations and their receipts were saved. */
       inviteSent: boolean;
       /** Active members on the roster — who the invite goes (or will go) to. */
       total: number;
@@ -126,6 +126,7 @@ export function detailsView(input: DetailsInput): DetailsView {
   const readyToBook = meeting.leader_id != null && meeting.paper != null;
 
   const notes = leaderNotes(meeting, poll, selected);
+  if (meeting.testOnly) notes.unshift("Test meeting — only the designated test recipient will be invited.");
   if (!readyToBook) notes.push("Pick a leader and paper first — /wids-pick-leader and /wids-find-paper.");
 
   const locked = isLocked(result);
@@ -149,6 +150,6 @@ export function detailsView(input: DetailsInput): DetailsView {
 /** The success banner's line when the invite went out. */
 export function inviteSentLine(total: number): string {
   if (total === 0) return "There are no active members to invite yet.";
-  if (total === 1) return "The invite is on its way to the 1 active member.";
-  return `The invite is on its way to all ${total} members.`;
+  if (total === 1) return "Google accepted the calendar invitation and RSVP email for the 1 active member. Recipient delivery still needs verification.";
+  return `Google accepted the calendar invitations and RSVP emails for all ${total} members. Recipient delivery still needs verification.`;
 }

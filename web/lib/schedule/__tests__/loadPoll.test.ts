@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/database.types";
+import type { SchedulingDatabase } from "../schema";
 import { call, fail, fakeSupabase, has, ok, type Query, type Response } from "./fakeSupabase";
 import { loadSchedulePoll, pollClosesAt } from "../loadPoll";
 
@@ -55,7 +55,7 @@ function setup(o: Overrides = {}) {
   });
 }
 
-const load = () => loadSchedulePoll(svc.client as unknown as SupabaseClient<Database>);
+const load = () => loadSchedulePoll(svc.client as unknown as SupabaseClient<SchedulingDatabase>);
 
 beforeEach(() => setup());
 
@@ -75,6 +75,14 @@ describe("loadSchedulePoll", () => {
     ]);
     // Never a member's proposePaper placeholder, which is also reading_group + prep.
     expect(call(meetingQuery, "not")).toEqual(["planned_by_admin_id", "is", null]);
+  });
+
+  it("shows only the designated test recipient in a test poll", async () => {
+    setup({ meeting: ok({ ...PREP_ROW, test_recipient_id: 2 }), members: ok([MEMBERS[1]]) });
+    const data = await load();
+    expect(data.meeting?.testOnly).toBe(true);
+    const roster = svc.queries.find((q) => q.table === "members");
+    expect(roster?.calls.filter((c) => c.method === "eq").map((c) => c.args)).toContainEqual(["id", 2]);
   });
 
   it("shapes the meeting, answers, poll window and default venue", async () => {

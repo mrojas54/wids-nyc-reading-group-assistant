@@ -139,8 +139,8 @@ describe("detailsView", () => {
 describe("inviteSentLine", () => {
   it("reads right for none, one and many members", () => {
     expect(inviteSentLine(0)).toBe("There are no active members to invite yet.");
-    expect(inviteSentLine(1)).toBe("The invite is on its way to the 1 active member.");
-    expect(inviteSentLine(10)).toBe("The invite is on its way to all 10 members.");
+    expect(inviteSentLine(1)).toContain("for the 1 active member. Recipient delivery still needs verification.");
+    expect(inviteSentLine(10)).toContain("for all 10 members. Recipient delivery still needs verification.");
   });
 });
 

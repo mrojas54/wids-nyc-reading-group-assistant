@@ -20,6 +20,7 @@ BEGIN
       WHEN 'command_log' THEN ARRAY[]::text[]
       WHEN 'blackout_periods' THEN ARRAY[]::text[]
       WHEN 'paper_embeddings' THEN ARRAY[]::text[]
+      WHEN 'meeting_invitation_deliveries' THEN ARRAY[]::text[]
       ELSE ARRAY['SELECT'] END;
     FOREACH op IN ARRAY ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
       IF has_table_privilege('anon',format('public.%I',t.tablename),op) THEN

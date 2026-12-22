@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 
 import { SchedulePage, type SchedulePageProps } from "../SchedulePage";
@@ -12,6 +12,8 @@ vi.mock("../actions", () => ({
   scheduleMeeting: (...args: unknown[]) => scheduleMeeting(...args),
   requestAvailabilityReminder: (...args: unknown[]) => requestAvailabilityReminder(...args),
 }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -124,7 +126,7 @@ describe("SchedulePage", () => {
       location: "Brooklyn Public Library, Central branch",
     });
     expect(screen.getByText(/Thu, Oct 15 · 7:30 PM/)).toBeInTheDocument();
-    expect(screen.getByText(/still need to go out/)).toBeInTheDocument();
+    expect(screen.getByText(/Some invitations need attention/)).toBeInTheDocument();
   });
 
   it("clears a field's error when that field is edited, and only then", async () => {
@@ -194,6 +196,29 @@ describe("SchedulePage", () => {
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.getByText(/Thu, Oct 15 · 7:30 PM/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "event log" })).toHaveAttribute("href", "/admin/logs");
+  });
+
+  it("submits only once when two clicks arrive before the pending render", async () => {
+    const result = { ok: true as const, scheduledAt: "2026-10-15T23:00:00.000Z", inviteSent: true, total: 10 };
+    let finish!: (value: typeof result) => void;
+    scheduleMeeting.mockReturnValue(new Promise<typeof result>((resolve) => { finish = resolve; }));
+    render(<SchedulePage {...props} />);
+    const button = screen.getByRole("button", { name: "Schedule and send invite" });
+    await act(async () => { button.click(); button.click(); finish(result); });
+    expect(scheduleMeeting).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Scheduled")).toBeInTheDocument();
+  });
+
+  it("keeps the confirmation while resetting the form for the next prep meeting", async () => {
+    scheduleMeeting.mockResolvedValue({ ok: true, scheduledAt: "2026-10-15T23:00:00.000Z", inviteSent: true, total: 10 });
+    const { rerender } = render(<SchedulePage {...props} />);
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "A one-off venue" } });
+    fireEvent.click(screen.getByRole("button", { name: "Schedule and send invite" }));
+    expect(await screen.findByText("Scheduled")).toBeInTheDocument();
+    rerender(<SchedulePage {...props} meeting={{ ...props.meeting!, id: 42 }} />);
+    expect(screen.getByText("Scheduled")).toBeInTheDocument();
+    expect(screen.getByLabelText("Location")).toHaveValue(props.defaultLocation);
+    expect(screen.getByRole("button", { name: "Schedule and send invite" })).toBeEnabled();
   });
 
   it("shows no page-level banner for a failure that saved nothing", async () => {

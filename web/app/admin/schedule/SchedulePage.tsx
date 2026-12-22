@@ -3,7 +3,7 @@
 // The operator's scheduling view. Every number on this page — the cell
 // counts, the details card's lists, the leader heads-up — is read off one
 // Poll built from the raw rows, so they cannot drift apart.
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Badge, Banner, Brandmark, Button, Icon } from "@/components/ui";
 import {
   bestCandidate,
@@ -28,6 +28,8 @@ import { resultAfterEdit } from "@/lib/schedule/details";
 import { PaperHero } from "./PaperHero";
 import { BookedBanner, PartialSaveBanner } from "./BookingOutcome";
 import { clearDraft, DEFAULT_TIME, readDraft, writeDraft } from "./draft";
+import { InvitationBookings } from "./InvitationBookings";
+import type { InvitationBooking } from "@/lib/schedule/invitationBookings";
 
 export type SchedulePageProps = {
   viewerName: string | null;
@@ -41,6 +43,8 @@ export type SchedulePageProps = {
   pollClosesAt: string | null;
   /** NY "today" as YYYY-MM-DD — the month to show when the poll is empty. */
   todayKey: string;
+  invitationBookings?: InvitationBooking[];
+  now?: string;
 };
 
 export function SchedulePage(props: SchedulePageProps) {
@@ -77,8 +81,9 @@ export function SchedulePage(props: SchedulePageProps) {
           </p>
         </div>
         {shown && (shown.ok ? <BookedBanner booking={shown} /> : <PartialSaveBanner message={shown.message} />)}
+        <InvitationBookings bookings={props.invitationBookings ?? []} now={props.now ?? `${props.todayKey}T00:00:00.000Z`} />
         {props.meeting ? (
-          <Scheduler {...props} meeting={props.meeting} onSaved={setOutcome} />
+          <Scheduler key={props.meeting.id} {...props} meeting={props.meeting} onSaved={setOutcome} />
         ) : (
           <NothingToSchedule />
         )}
@@ -128,6 +133,7 @@ function Scheduler({
   const [reminder, setReminder] = useState<"idle" | "pending" | "sent" | "logged" | "error">("idle");
   const [result, setResult] = useState<ScheduleResult | null>(null);
   const [pending, startTransition] = useTransition();
+  const bookingSubmitted = useRef(false);
 
   // Restore a pencilled-in draft from this browser. Server render has no
   // localStorage, so this has to happen after mount — a deliberate
@@ -181,12 +187,22 @@ function Scheduler({
   }
 
   function schedule() {
-    if (!selectedDay) return;
+    if (!selectedDay || bookingSubmitted.current) return;
+    bookingSubmitted.current = true;
     startTransition(async () => {
-      const r = await scheduleMeeting({ meetingId: meeting.id, day: selectedDay, time, location });
-      setResult(r);
-      if (r.ok) clearDraft(meeting.id);
-      if (r.ok || r.saved) onSaved({ meetingId: meeting.id, result: r });
+      try {
+        const r = await scheduleMeeting({ meetingId: meeting.id, day: selectedDay, time, location });
+        setResult(r);
+        if (r.ok) clearDraft(meeting.id);
+        if (r.ok || r.saved) onSaved({ meetingId: meeting.id, result: r });
+        else bookingSubmitted.current = false;
+      } catch {
+        // The server may have saved before the response was lost. Refresh
+        // from durable progress instead of offering another booking POST.
+        const r = { ok: false as const, saved: true as const, message: "We couldn't confirm the booking response. Reload to check invitation progress before trying again." };
+        setResult(r);
+        onSaved({ meetingId: meeting.id, result: r });
+      }
     });
   }
 

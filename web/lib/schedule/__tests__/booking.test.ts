@@ -111,13 +111,13 @@ describe("bookingLogSummary", () => {
 
   it("names the invitees when the invite went out", () => {
     expect(bookingLogSummary({ ...base, invite: { sent: true } })).toBe(
-      "Scheduled reading_group 41 at 2026-10-15T23:00:00.000Z at Think Coffee; invited 2 members",
+      "Scheduled reading_group 41 at 2026-10-15T23:00:00.000Z at Think Coffee; Google accepted invitations for 2 members; recipient delivery unverified",
     );
   });
 
   it("says plainly when the invite did not go out, with the reason", () => {
     expect(bookingLogSummary({ ...base, invite: { sent: false, reason: "stub" } })).toBe(
-      "Scheduled reading_group 41 at 2026-10-15T23:00:00.000Z at Think Coffee — calendar invite and RSVP email NOT sent: stub",
+      "Scheduled reading_group 41 at 2026-10-15T23:00:00.000Z at Think Coffee — invitations NOT sent to everyone: stub",
     );
   });
 });
