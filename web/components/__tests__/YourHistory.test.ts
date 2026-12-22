@@ -14,7 +14,7 @@ describe("historyTitle", () => {
     expect(historyTitle({ type: "admin", paper_title: null })).toBe("Admin meeting");
   });
 
-  it("keeps (no paper) for a reading group with no paper", () => {
-    expect(historyTitle({ type: "reading_group", paper_title: null })).toBe("(no paper)");
+  it("calls a reading group with no paper a Meetup", () => {
+    expect(historyTitle({ type: "reading_group", paper_title: null })).toBe("Meetup");
   });
 });
