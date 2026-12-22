@@ -164,13 +164,14 @@ export async function myStats(
 
 export type HistoryItem = {
   meeting_id: number;
+  type: NextMeeting["type"];
   paper_title: string | null;
   date: string | null;
   companion_url: string | null;
 };
 
 type HistoryAttendanceRow = {
-  meetings: (Pick<Tables<"meetings">, "id" | "scheduled_at" | "status"> & {
+  meetings: (Pick<Tables<"meetings">, "id" | "type" | "scheduled_at" | "status"> & {
     papers: PaperCompanionEmbed | null;
   }) | null;
 };
@@ -182,7 +183,7 @@ export async function myHistory(sb: SupabaseClient<Database>, limit = 10): Promi
   const { data, error } = await sb
     .from("meeting_attendance")
     .select(
-      "meetings:meeting_id!inner(id, scheduled_at, status, papers:paper_id(id, title, companion_url, paper_companions(paper_id)))",
+      "meetings:meeting_id!inner(id, type, scheduled_at, status, papers:paper_id(id, title, companion_url, paper_companions(paper_id)))",
     )
     .eq("rsvp_status", "attending")
     .eq("meetings.status", "done")
@@ -200,6 +201,7 @@ export async function myHistory(sb: SupabaseClient<Database>, limit = 10): Promi
     .filter((m): m is NonNullable<HistoryAttendanceRow["meetings"]> => m != null)
     .map((m) => ({
       meeting_id: m.id,
+      type: m.type as NextMeeting["type"],
       paper_title: m.papers?.title ?? null,
       date: m.scheduled_at ?? null,
       companion_url: companionUrl(m.papers),
