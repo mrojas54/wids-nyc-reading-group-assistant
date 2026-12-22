@@ -5,6 +5,15 @@ import { safeHref } from "@/lib/safeUrl";
 import { formatDateNY } from "@/lib/time";
 import type { HistoryItem } from "@/lib/queries";
 
+// A meeting with no paper still gets a friendly title. Vibe sessions never
+// have a paper by design, so "(no paper)" read like a gap.
+export function historyTitle(item: Pick<HistoryItem, "type" | "paper_title">): string {
+  if (item.paper_title) return item.paper_title;
+  if (item.type === "vibe_session") return "Vibe session ✨";
+  if (item.type === "admin") return "Admin meeting";
+  return "(no paper)";
+}
+
 export function YourHistory({ items }: { items: HistoryItem[] }) {
   const [showAll, setShowAll] = useState(false);
 
@@ -31,7 +40,7 @@ export function YourHistory({ items }: { items: HistoryItem[] }) {
           return (
             <li key={it.meeting_id} className="history-item">
               <div className="history-text">
-                <div className="history-title">{it.paper_title ?? "(no paper)"}</div>
+                <div className="history-title">{historyTitle(it)}</div>
                 <div className="history-meta">
                   {it.date ? formatDateNY(it.date) : "Date TBD"}
                 </div>

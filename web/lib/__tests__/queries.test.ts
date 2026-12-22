@@ -216,6 +216,7 @@ describe("myHistory", () => {
       {
         meetings: {
           id: 5,
+          type: "reading_group",
           scheduled_at: "2026-04-01T00:00:00Z",
           status: "done",
           papers: { title: "Attention Is All You Need", companion_url: "u" },
@@ -226,6 +227,7 @@ describe("myHistory", () => {
     expect(items).toEqual([
       {
         meeting_id: 5,
+        type: "reading_group",
         paper_title: "Attention Is All You Need",
         date: "2026-04-01T00:00:00Z",
         companion_url: "u",
