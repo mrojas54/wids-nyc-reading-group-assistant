@@ -204,9 +204,8 @@ describe("SchedulePage", () => {
     scheduleMeeting.mockReturnValue(new Promise<typeof result>((resolve) => { finish = resolve; }));
     render(<SchedulePage {...props} />);
     const button = screen.getByRole("button", { name: "Schedule and send invite" });
-    act(() => { button.click(); button.click(); });
+    await act(async () => { button.click(); button.click(); finish(result); });
     expect(scheduleMeeting).toHaveBeenCalledTimes(1);
-    await act(async () => { finish(result); });
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
   });
 

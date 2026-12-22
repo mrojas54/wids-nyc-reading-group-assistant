@@ -42,14 +42,31 @@ function revalidateBookingPages(): void {
   revalidatePath("/admin/schedule");
 }
 
-async function loadBookableMeeting(svc: Svc, meetingId: number) {
+async function loadBookingMeeting(svc: Svc, meetingId: number) {
   const { data: meeting, error } = await svc
     .from("meetings")
-    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, calendar_event_id, test_recipient_id, members:leader_id(name), papers:paper_id(title)")
+    .select("id, type, status, leader_id, paper_id, planned_by_admin_id, scheduled_at, location, portal_invite_status, calendar_event_id, calendar_html_link, test_recipient_id, members:leader_id(name), papers:paper_id(title), meeting_invitation_deliveries(status)")
     .eq("id", meetingId)
     .maybeSingle();
   if (error || !meeting) return { ok: false, message: "We couldn't find that meeting." } as const;
-  return bookableMeetingFailure(meeting) ?? meeting;
+  return meeting;
+}
+
+type BookingMeeting = Exclude<Awaited<ReturnType<typeof loadBookingMeeting>>, { ok: false }>;
+
+// A repeated POST reads the durable result; it must never re-enter delivery.
+function savedBooking(meeting: BookingMeeting, scheduledAt: string, location: string): ScheduleResult | null {
+  if (meeting.type !== "reading_group" || meeting.status !== "scheduled"
+    || meeting.planned_by_admin_id == null || !meeting.portal_invite_status) return null;
+  revalidateBookingPages();
+  if (new Date(meeting.scheduled_at ?? "").getTime() !== new Date(scheduledAt).getTime() || meeting.location !== location) {
+    return { ok: false, saved: true, message: "This meeting is already booked for a different date or location. Review invitation progress below." };
+  }
+  if (meeting.portal_invite_status === "accepted" && meeting.calendar_event_id && meeting.calendar_html_link
+    && meeting.meeting_invitation_deliveries.every((d) => d.status === "sent")) {
+    return { ok: true, scheduledAt: meeting.scheduled_at!, inviteSent: true, total: meeting.meeting_invitation_deliveries.length };
+  }
+  return { ok: false, saved: true, message: "The meeting is saved. Review invitation progress below before retrying unsent invitations." };
 }
 
 async function checkEvening(svc: Svc, meetingId: number, day: string): Promise<ScheduleFailure | null> {
@@ -118,12 +135,16 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
   const { day, time, location } = fields;
 
   const svc = createSchedulingServiceClient();
-  const meeting = await loadBookableMeeting(svc, input.meetingId);
+  const meeting = await loadBookingMeeting(svc, input.meetingId);
   if ("ok" in meeting) return meeting;
+  const scheduledAt = nyDayAtTime(day, time.hour, time.minute);
+  const saved = savedBooking(meeting, scheduledAt, location);
+  if (saved) return saved;
+  const meetingProblem = bookableMeetingFailure(meeting);
+  if (meetingProblem) return meetingProblem;
   const eveningProblem = await checkEvening(svc, meeting.id, day);
   if (eveningProblem) return eveningProblem;
 
-  const scheduledAt = nyDayAtTime(day, time.hour, time.minute);
   if (new Date(scheduledAt).getTime() <= Date.now()) {
     return { ok: false, message: "Choose a future evening for the meeting.", field: "day" };
   }
@@ -144,6 +165,11 @@ export async function scheduleMeeting(input: ScheduleInput): Promise<ScheduleRes
     return { ok: false, message: "We couldn't save the meeting — try again." };
   }
   if (!updated || updated.length === 0) {
+    const winner = await loadBookingMeeting(svc, input.meetingId);
+    if (!("ok" in winner)) {
+      const saved = savedBooking(winner, scheduledAt, location);
+      if (saved) return saved;
+    }
     return { ok: false, message: "This meeting was already scheduled." };
   }
 
