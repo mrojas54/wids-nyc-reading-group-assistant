@@ -235,6 +235,24 @@ describe("myHistory", () => {
     ]);
   });
 
+  it("preserves the meeting type when a vibe session has no paper", async () => {
+    const { sb } = buildHistorySb([
+      {
+        meetings: {
+          id: 6,
+          type: "vibe_session",
+          scheduled_at: "2026-09-26T22:00:00Z",
+          status: "done",
+          papers: null,
+        },
+      },
+    ]);
+
+    expect(await myHistory(sb)).toMatchObject([
+      { type: "vibe_session", paper_title: null, companion_url: null },
+    ]);
+  });
+
   it("returns an empty list when there are no attended-done meetings", async () => {
     const { sb } = buildHistorySb([]);
     expect(await myHistory(sb, 10)).toEqual([]);
