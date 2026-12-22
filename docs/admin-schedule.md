@@ -53,9 +53,19 @@ disagree. The leader is a member like any other — her answer is in the counts.
 
 `scheduleMeeting` in `app/admin/schedule/actions.ts` makes the same row
 changes as `/wids-schedule-reading-group` Step 6: `scheduled_at`, `location`,
-`status='scheduled'` (guarded on `status='prep'` so a double submit is a
-no-op), then a `no_response` attendance row per active member. It then calls
+`status='scheduled'` (guarded on `status='prep'` so only one submission writes),
+then a `no_response` attendance row per active member. It then calls
 `createCalendarEventAndSendInvites` in `lib/schedule/invites.ts`.
+
+The browser claims a submission synchronously, before React paints the pending
+button. A repeated matching booking POST returns its saved confirmation only
+when the saved date/venue, Calendar receipt and accepted email journal agree.
+It performs no attendance writes or provider calls. An unfinished booking or
+a different date/venue stays saved and locked with recovery instructions.
+If another request wins the guarded update, the loser reads that saved result.
+An interrupted response asks the operator to reload durable progress rather
+than sending another booking. Each new prep meeting gets fresh form state;
+the previous meeting's confirmation remains above it after revalidation.
 
 The sender uses Google Calendar and Gmail REST APIs with a dedicated operator
 OAuth grant. It creates a 90-minute event with all active members as attendees
@@ -113,13 +123,22 @@ in its Google Cloud project. Grant these scopes only:
 - `https://www.googleapis.com/auth/calendar.events`
 - `https://www.googleapis.com/auth/gmail.send`
 
-Obtain the offline grant through Google's [OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server#offline)
-or [OAuth Playground](https://developers.google.com/oauthplayground/) configured
-with **your own OAuth credentials**, offline access, and the two scopes above.
-The Playground redirect URI must be registered on that client if used. Keep
-the dedicated refresh token separate from the existing draft-only tooling.
-Do not extract or reuse connected-app credentials. Testing-mode grants can
-expire; follow Google's publishing/consent requirements for ongoing use.
+For a grant used only by the operator who owns the sending account, use Google's
+[Personal mode onboarding](https://console.cloud.google.com/auth/overview/personal)
+to create a dedicated project and Desktop app client. Personal mode restricts
+authorization to the original creator and has no seven-day Testing token expiry.
+An existing External project cannot be converted to Personal mode. Verify the
+Audience page names the intended operator and shows **Personal** before replacing
+the production grant. See [Google's audience documentation](https://support.google.com/cloud/answer/15549945#user-type-personal).
+
+Obtain the offline grant using Google's `google-auth-oauthlib` InstalledAppFlow
+with PKCE and a local loopback callback, requesting only the two scopes above.
+Verify token refresh and owner/writer access to the dedicated WiDS calendar.
+Store client id, client secret and refresh token together as sensitive variables
+in Vercel Production, then rebuild and verify the production alias. This removes
+the fixed seven-day Testing expiry; normal token revocation rules still apply.
+Keep the dedicated refresh token separate from the existing draft-only tooling.
+Do not extract or reuse connected-app credentials.
 
 Configure these **server-only Production** environment variables in Vercel:
 
