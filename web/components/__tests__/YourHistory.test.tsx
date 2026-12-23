@@ -25,5 +25,6 @@ describe("YourHistory", () => {
 
     const row = within(screen.getByRole("listitem"));
     expect(row.getByText(expected)).toBeVisible();
+    expect(row.queryByRole("link")).toBeNull();
   });
 });
