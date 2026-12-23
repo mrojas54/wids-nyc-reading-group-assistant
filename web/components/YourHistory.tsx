@@ -5,10 +5,7 @@ import { safeHref } from "@/lib/safeUrl";
 import { formatDateNY } from "@/lib/time";
 import type { HistoryItem } from "@/lib/queries";
 
-// A meeting with no paper still gets a friendly title. Vibe sessions never
-// have a paper by design, so "(no paper)" read like a gap. Any other
-// paperless meeting reads "Meetup".
-export function historyTitle(item: Pick<HistoryItem, "type" | "paper_title">): string {
+function historyTitle(item: HistoryItem): string {
   if (item.paper_title) return item.paper_title;
   if (item.type === "vibe_session") return "Vibe session ✨";
   if (item.type === "admin") return "Admin meeting";
