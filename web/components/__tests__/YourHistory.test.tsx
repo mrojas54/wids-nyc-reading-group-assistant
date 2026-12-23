@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 
+import type { HistoryItem } from "@/lib/queries";
 import { YourHistory } from "../YourHistory";
 
 afterEach(cleanup);
@@ -26,5 +27,19 @@ describe("YourHistory", () => {
     const row = within(screen.getByRole("listitem"));
     expect(row.getByText(expected)).toBeVisible();
     expect(row.queryByRole("link")).toBeNull();
+  });
+
+  it("links Paper Pal to the paper's companion", () => {
+    const item: HistoryItem = {
+      meeting_id: 5,
+      type: "reading_group",
+      paper_title: "TimesFM",
+      date: "2026-09-26T22:00:00Z",
+      companion_url: "/papers/17",
+    };
+    render(<YourHistory items={[item]} />);
+
+    const link = screen.getByRole("link", { name: /Paper Pal/ });
+    expect(link).toHaveAttribute("href", "/papers/17");
   });
 });
