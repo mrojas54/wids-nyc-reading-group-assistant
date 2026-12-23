@@ -14,7 +14,7 @@ describe("YourHistory", () => {
     { type: "vibe_session", paper_title: null, expected: "Vibe session ✨" },
     { type: "admin", paper_title: null, expected: "Admin meeting" },
     { type: "reading_group", paper_title: null, expected: "Meetup" },
-  ] as const)('shows "$expected" in the history row', ({ type, paper_title, expected }) => {
+  ] as const)('shows "$expected" without a companion link', ({ type, paper_title, expected }) => {
     const item = {
       meeting_id: 5,
       type,

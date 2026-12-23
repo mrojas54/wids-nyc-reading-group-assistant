@@ -190,7 +190,7 @@ function buildHistorySb(rows: unknown[]): {
 }
 
 describe("myHistory", () => {
-  it("pushes the done-status filter and ordering into SQL", async () => {
+  it("requests the meeting type, status filter and ordering", async () => {
     const { sb, selectArgs, eqCalls, orderCalls, limitCalls } =
       buildHistorySb([]);
     await myHistory(sb, 10);
