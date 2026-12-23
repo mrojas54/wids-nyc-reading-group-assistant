@@ -189,6 +189,15 @@ function buildHistorySb(rows: unknown[]): {
   return { sb, selectArgs, eqCalls, orderCalls, limitCalls };
 }
 
+function directMeetingFields(select: string): string[] {
+  const query = select.replace(/\s+/g, "");
+  let fields = query.split("meetings:meeting_id!inner(")[1] ?? "";
+
+  const nested = /\([^()]*\)/;
+  while (nested.test(fields)) fields = fields.replace(nested, "");
+  return fields.split(")")[0].split(",");
+}
+
 describe("myHistory", () => {
   it("requests the meeting type, status filter and ordering", async () => {
     const { sb, selectArgs, eqCalls, orderCalls, limitCalls } =
@@ -197,7 +206,7 @@ describe("myHistory", () => {
 
     // Inner join so the status filter prunes meeting_attendance rows directly.
     expect(selectArgs[0]).toContain("!inner");
-    expect(selectArgs[0]).toMatch(/[(,]\s*type\s*[,)]/);
+    expect(directMeetingFields(selectArgs[0])).toContain("type");
     expect(eqCalls).toContainEqual({ col: "rsvp_status", val: "attending" });
     expect(eqCalls).toContainEqual({ col: "meetings.status", val: "done" });
 
