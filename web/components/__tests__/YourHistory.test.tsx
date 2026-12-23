@@ -30,16 +30,24 @@ describe("YourHistory", () => {
   });
 
   it("links Paper Pal to the paper's companion", () => {
-    const item: HistoryItem = {
+    const timesFM: HistoryItem = {
       meeting_id: 5,
       type: "reading_group",
       paper_title: "TimesFM",
       date: "2026-09-26T22:00:00Z",
       companion_url: "/papers/17",
     };
-    render(<YourHistory items={[item]} />);
+    const vibeSession: HistoryItem = {
+      meeting_id: 6,
+      type: "vibe_session",
+      paper_title: null,
+      date: "2026-09-19T22:00:00Z",
+      companion_url: null,
+    };
+    render(<YourHistory items={[timesFM, vibeSession]} />);
 
-    const link = screen.getByRole("link", { name: /Paper Pal/ });
+    const paperRow = within(screen.getByText("TimesFM").closest("li")!);
+    const link = paperRow.getByRole("link", { name: /Paper Pal/ });
     expect(link).toHaveAttribute("href", "/papers/17");
   });
 });
