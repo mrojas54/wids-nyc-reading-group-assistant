@@ -29,7 +29,7 @@ describe("YourHistory", () => {
     expect(row.queryByRole("link")).toBeNull();
   });
 
-  it("links Paper Pal to the paper's companion", () => {
+  it("shows the Paper Pal link only on the TimesFM row", () => {
     const timesFM: HistoryItem = {
       meeting_id: 5,
       type: "reading_group",

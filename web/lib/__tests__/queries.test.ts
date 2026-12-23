@@ -193,6 +193,7 @@ function directMeetingFields(select: string): string[] {
   const query = select.replace(/\s+/g, "");
   let fields = query.split("meetings:meeting_id!inner(")[1] ?? "";
 
+  // Drop nested fields from the inside out, first paper_companions, then papers.
   const nested = /\([^()]*\)/;
   while (nested.test(fields)) fields = fields.replace(nested, "");
   return fields.split(")")[0].split(",");
