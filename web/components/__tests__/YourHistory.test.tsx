@@ -47,7 +47,9 @@ describe("YourHistory", () => {
     render(<YourHistory items={[timesFM, vibeSession]} />);
 
     const paperRow = within(screen.getByText("TimesFM").closest("li")!);
+    const vibeRow = within(screen.getByText("Vibe session ✨").closest("li")!);
     const link = paperRow.getByRole("link", { name: /Paper Pal/ });
     expect(link).toHaveAttribute("href", "/papers/17");
+    expect(vibeRow.queryByRole("link")).toBeNull();
   });
 });
