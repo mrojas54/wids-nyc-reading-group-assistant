@@ -189,14 +189,25 @@ function buildHistorySb(rows: unknown[]): {
   return { sb, selectArgs, eqCalls, orderCalls, limitCalls };
 }
 
+function directMeetingFields(select: string): string[] {
+  const query = select.replace(/\s+/g, "");
+  let fields = query.split("meetings:meeting_id!inner(")[1] ?? "";
+
+  // Drop nested fields from the inside out, first paper_companions, then papers.
+  const nested = /\([^()]*\)/;
+  while (nested.test(fields)) fields = fields.replace(nested, "");
+  return fields.split(")")[0].split(",");
+}
+
 describe("myHistory", () => {
-  it("pushes the done-status filter and ordering into SQL", async () => {
+  it("requests the meeting type, status filter and ordering", async () => {
     const { sb, selectArgs, eqCalls, orderCalls, limitCalls } =
       buildHistorySb([]);
     await myHistory(sb, 10);
 
     // Inner join so the status filter prunes meeting_attendance rows directly.
     expect(selectArgs[0]).toContain("!inner");
+    expect(directMeetingFields(selectArgs[0])).toContain("type");
     expect(eqCalls).toContainEqual({ col: "rsvp_status", val: "attending" });
     expect(eqCalls).toContainEqual({ col: "meetings.status", val: "done" });
 
@@ -232,6 +243,24 @@ describe("myHistory", () => {
         date: "2026-04-01T00:00:00Z",
         companion_url: "u",
       },
+    ]);
+  });
+
+  it("preserves the meeting type when a vibe session has no paper", async () => {
+    const { sb } = buildHistorySb([
+      {
+        meetings: {
+          id: 6,
+          type: "vibe_session",
+          scheduled_at: "2026-09-26T22:00:00Z",
+          status: "done",
+          papers: null,
+        },
+      },
+    ]);
+
+    expect(await myHistory(sb)).toMatchObject([
+      { type: "vibe_session", paper_title: null, companion_url: null },
     ]);
   });
 
