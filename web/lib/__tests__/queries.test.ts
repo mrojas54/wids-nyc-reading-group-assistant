@@ -197,6 +197,7 @@ describe("myHistory", () => {
 
     // Inner join so the status filter prunes meeting_attendance rows directly.
     expect(selectArgs[0]).toContain("!inner");
+    expect(selectArgs[0]).toMatch(/[(,]\s*type\s*[,)]/);
     expect(eqCalls).toContainEqual({ col: "rsvp_status", val: "attending" });
     expect(eqCalls).toContainEqual({ col: "meetings.status", val: "done" });
 
