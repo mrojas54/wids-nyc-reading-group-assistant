@@ -120,9 +120,9 @@ export function MermaidDiagram({
         startOnLoad: false,
         securityLevel: "strict",
         theme: "base",
-        // Mermaid 12 defaults to ELK; preserve the authored flowchart layout.
-        layout: "dagre",
-        look: "classic",
+        // Pin Mermaid 13's built-in layered engine (v12's "dagre") so a
+        // future default change cannot move authored flowcharts.
+        layout: "layered",
         // Let the frame scroll instead of scaling labels below their font size.
         flowchart: { useMaxWidth: false },
         fontFamily: THEME_VARIABLES.fontFamily,
