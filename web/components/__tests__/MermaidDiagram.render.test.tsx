@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import mermaid from "mermaid";
 import { MermaidDiagram } from "../MermaidDiagram";
 
@@ -9,27 +9,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("keeps authored flowcharts on the layered engine with the WiDS base theme after initialization", async () => {
-  // Exercise Mermaid's real config resolution through prepare(). Only SVG
-  // rendering is stubbed because jsdom has no getBBox/text measurement.
+it("initializes Mermaid with an explicit layered layout and the WiDS base theme, then renders the real SVG", async () => {
   mermaid.initialize({ startOnLoad: false });
+  const initialize = vi.spyOn(mermaid, "initialize");
+  const renderSpy = vi.spyOn(mermaid, "render");
   const source = "flowchart TD\nA[Input] --> B[Output]";
-  vi.spyOn(mermaid, "render").mockResolvedValue({
-    svg: '<svg role="img" aria-label="Rendered diagram"></svg>',
-    diagramType: "flowchart-v2",
-    width: 0,
-    height: 0,
-    warnings: [],
-  });
 
-  render(<MermaidDiagram source={source} />);
-  await screen.findByRole("img", { name: "Rendered diagram" });
+  const { container } = render(<MermaidDiagram source={source} />);
 
-  const { config } = await mermaid.prepare(source);
-  expect(config).toMatchObject({
+  // Mermaid 13 already defaults to "layered", so check what the component
+  // passes, not the resolved config.
+  await waitFor(() => expect(initialize).toHaveBeenCalled());
+  expect(initialize.mock.calls[0][0]).toMatchObject({
     layout: "layered",
     theme: "base",
     securityLevel: "strict",
     flowchart: { useMaxWidth: false },
   });
+  expect(initialize.mock.calls[0][0]).not.toHaveProperty("look");
+
+  // Mermaid 13 renders in jsdom without getBBox, so no render stub.
+  const svg = await waitFor(() => {
+    const el = container.querySelector(".mermaid-svg svg");
+    expect(el).not.toBeNull();
+    return el as SVGSVGElement;
+  });
+  expect(svg.textContent).toContain("Input");
+  expect(svg.textContent).toContain("Output");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  expect(Number(svg.getAttribute("width"))).toBeGreaterThan(0);
+  const result = await renderSpy.mock.results[0].value;
+  expect(result.warnings).toEqual([]);
 });

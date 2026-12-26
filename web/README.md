@@ -90,23 +90,23 @@ rather than the production bundle.
 
 ## Mermaid rendering and upgrades
 
-The portal uses Mermaid 12 with the WiDS `base` theme, explicit `layout: dagre`
-and `look: classic`. Flowcharts retain their intrinsic dimensions; wide
-figures scroll horizontally so labels stay readable on narrow screens.
+The portal uses Mermaid 13 with the WiDS `base` theme and an explicit
+`layout: layered`. `layered` is the Mermaid 13 name of the built-in engine that
+Mermaid 12 called `dagre`. Mermaid 13 marks the `look` option as deprecated, so do
+not set it. Flowcharts keep their intrinsic dimensions. Wide figures scroll
+horizontally, so labels stay readable on narrow screens.
 
-The `chevrotain` → `lodash-es: 4.18.1` override addresses vulnerable parser
-pins without downgrading Mermaid. Keep it scoped, and remove it only when the
-resolved upstream graph audits clean without it. Check the installed graph
-with `npm ls lodash-es chevrotain --all`; a manifest override alone does not
-prove that a stale lockfile was refreshed.
+Mermaid 13 does not use `chevrotain` or `lodash-es`, so the portal has no
+override for them.
 
 For upgrades, run the portal gates above and inspect both desktop and narrow
 browser views. Confirm labels, tier colors, arrows, and both ends of horizontal
 scrolling. [The Mermaid 12 verification record](../docs/verification/mermaid-12.md)
 contains the tested versions, RED/GREEN evidence, acceptance criteria and
-remaining coverage limits. The upstream runtime floor is ES2024 / Safari
-17.4+ / Node 22.12+; the recorded WebKit test is not certification of older
-Safari releases or physical iPhones.
+remaining coverage limits for Mermaid 12. Its upstream runtime floor was
+ES2024 / Safari 17.4+ / Node 22.12+, and its recorded WebKit test is not
+certification of older Safari releases or physical iPhones. Mermaid 13 has no
+verification record yet.
 
 ## Typed Supabase accessors
 
