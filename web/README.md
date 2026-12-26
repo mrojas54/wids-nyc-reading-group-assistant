@@ -96,17 +96,13 @@ Mermaid 12 called `dagre`. Mermaid 13 marks the `look` option as deprecated, so 
 not set it. Flowcharts keep their intrinsic dimensions. Wide figures scroll
 horizontally, so labels stay readable on narrow screens.
 
-Mermaid 13 does not use `chevrotain` or `lodash-es`, so the portal has no
-override for them.
-
 For upgrades, run the portal gates above and inspect both desktop and narrow
 browser views. Confirm labels, tier colors, arrows, and both ends of horizontal
-scrolling. [The Mermaid 12 verification record](../docs/verification/mermaid-12.md)
-contains the tested versions, RED/GREEN evidence, acceptance criteria and
-remaining coverage limits for Mermaid 12. Its upstream runtime floor was
-ES2024 / Safari 17.4+ / Node 22.12+, and its recorded WebKit test is not
-certification of older Safari releases or physical iPhones. Mermaid 13 has no
-verification record yet.
+scrolling.
+
+[The Mermaid 12 verification record](../docs/verification/mermaid-12.md) is a
+historical record. It keeps the Mermaid 12 browser requirements and the retired
+`chevrotain` override. Do not use it for current requirements.
 
 ## Typed Supabase accessors
 
