@@ -110,6 +110,38 @@ it("preserves an older-clock write arriving during checkpoint publication", asyn
   expect(restored.getByText("Correct.")).toBeVisible();
 });
 
+it("reads again when another tab publishes a checkpoint during the scan", () => {
+  const view = render(<McqMode paperId={paperId} quiz={quiz} lens="engineer" />);
+  const ui = within(view.container);
+  fireEvent.click(ui.getByText("Code and execution traces").closest("button")!);
+  fireEvent.click(ui.getByRole("button", { name: "Submit answer" }));
+  expect(ui.getByText("Correct.")).toBeVisible();
+  cleanup();
+  // The v1 mirror would also restore the answer, so keep only the journal.
+  const state = JSON.parse(localStorage.getItem(keys.quiz)!);
+  localStorage.removeItem(keys.quiz);
+  const covered = Object.keys(localStorage).filter(name => name.startsWith(prefix));
+  expect(covered.length).toBeGreaterThan(0);
+
+  // Another tab compacts while this tab enumerates: it publishes the
+  // checkpoint and deletes the records it covers at the first key() call.
+  const original = Storage.prototype.key;
+  let published = false;
+  vi.spyOn(Storage.prototype, "key").mockImplementation(function (this: Storage, index) {
+    if (!published) {
+      published = true;
+      this.setItem(prefix + "checkpoint", JSON.stringify({
+        revision: "other-tab", clock: covered.length, state, covered,
+      }));
+      for (const name of covered) this.removeItem(name);
+    }
+    return original.call(this, index);
+  });
+  const reloaded = render(<McqMode paperId={paperId} quiz={quiz} lens="engineer" />);
+  expect(published).toBe(true);
+  expect(within(reloaded.container).getByText("Correct.")).toBeVisible();
+});
+
 it("refreshes cached state from a storage event without a same-window custom event", () => {
   const view = render(<McqMode paperId={paperId} quiz={quiz} lens="engineer" />);
   const name = prefix + "remote";

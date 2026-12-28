@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  type JournalEntry,
-  journalOrder,
-  replayJournal,
-  scanJournal,
-} from "../assessment-journal";
+import { type JournalEntry, replayJournal, scanJournal } from "../assessment-journal";
 
 type Entry = JournalEntry<number[], number>;
 
@@ -39,21 +34,21 @@ describe("scanJournal", () => {
       unrelated: "x",
     });
     const r = scanJournal(s, P, CK, new Set(), parseEntry);
-    expect(r.records).toEqual([P + "a"]);
+    expect(r.recordKeys).toEqual([P + "a"]);
     expect(r.entries.map((e) => e.id)).toEqual(["a"]);
   });
 
-  it("counts malformed records but does not return them", () => {
+  it("lists the keys of malformed records but does not return their entries", () => {
     const s = storageOf({ [P + "a"]: "{bad", [P + "b"]: rec("b", 1) });
     const r = scanJournal(s, P, CK, new Set(), parseEntry);
-    expect(r.records).toEqual([P + "a", P + "b"]);
+    expect(r.recordKeys).toEqual([P + "a", P + "b"]);
     expect(r.entries.map((e) => e.id)).toEqual(["b"]);
   });
 
   it("skips an entry whose id does not match its record name", () => {
     const s = storageOf({ [P + "copy"]: rec("original", 1) });
     const r = scanJournal(s, P, CK, new Set(), parseEntry);
-    expect(r.records).toEqual([P + "copy"]);
+    expect(r.recordKeys).toEqual([P + "copy"]);
     expect(r.entries).toEqual([]);
   });
 
@@ -61,7 +56,7 @@ describe("scanJournal", () => {
     const parse = vi.fn(parseEntry);
     const s = storageOf({ [P + "a"]: rec("a", 1), [P + "b"]: rec("b", 2) });
     const r = scanJournal(s, P, CK, new Set([P + "a"]), parse);
-    expect(r.records).toEqual([P + "a", P + "b"]);
+    expect(r.recordKeys).toEqual([P + "a", P + "b"]);
     expect(r.entries.map((e) => e.id)).toEqual(["b"]);
     expect(parse).toHaveBeenCalledTimes(1);
   });
@@ -72,20 +67,24 @@ describe("scanJournal", () => {
     expect(scanJournal(s, P, CK, new Set(), parseEntry).bytes).toBe((a.length + 4) * 2);
   });
 
+  it("reads each record once, so a record that changes during the scan stays consistent", () => {
+    const a = rec("a", 1, 7);
+    let reads = 0;
+    const s = {
+      length: 1,
+      key: () => P + "a",
+      // Another tab deletes the record after the first read.
+      getItem: () => (reads++ === 0 ? a : null),
+    };
+    const r = scanJournal(s, P, CK, new Set(), parseEntry);
+    expect(r.bytes).toBe(a.length * 2);
+    expect(r.entries).toEqual([{ id: "a", clock: 1, action: 7 }]);
+    expect(reads).toBe(1);
+  });
+
   it("skips a null key from storage", () => {
     const s = { length: 1, key: () => null, getItem: () => null };
-    expect(scanJournal(s, P, CK, new Set(), parseEntry)).toEqual({ records: [], entries: [], bytes: 0 });
-  });
-});
-
-describe("journalOrder", () => {
-  it("orders by clock, then by id", () => {
-    const list: Entry[] = [
-      { id: "b", clock: 2, action: 0 },
-      { id: "c", clock: 1, action: 0 },
-      { id: "a", clock: 2, action: 0 },
-    ];
-    expect([...list].sort(journalOrder).map((e) => e.id)).toEqual(["c", "a", "b"]);
+    expect(scanJournal(s, P, CK, new Set(), parseEntry)).toEqual({ recordKeys: [], entries: [], bytes: 0 });
   });
 });
 
@@ -99,9 +98,21 @@ describe("replayJournal", () => {
       [0],
       push,
     );
-    expect(r.state).toEqual([0, 1, 2]);
-    expect(r.clock).toBe(2);
-    expect(r.entries.map((e) => e.id)).toEqual(["y", "x"]);
+    expect(r).toEqual({ state: [0, 1, 2], clock: 2 });
+  });
+
+  it("replays entries with the same clock in id order", () => {
+    const r = replayJournal<number[], number>(
+      undefined,
+      [
+        { id: "b", clock: 2, action: 20 },
+        { id: "c", clock: 1, action: 10 },
+        { id: "a", clock: 2, action: 21 },
+      ],
+      [],
+      push,
+    );
+    expect(r.state).toEqual([10, 21, 20]);
   });
 
   it("does not change the order of the input list", () => {
@@ -151,6 +162,6 @@ describe("replayJournal", () => {
   it("uses the higher of the checkpoint clock and the last entry clock", () => {
     expect(replayJournal({ clock: 9, state: [] }, [{ id: "a", clock: 4, action: 1 }], [], push).clock).toBe(9);
     expect(replayJournal({ clock: 2, state: [] }, [{ id: "a", clock: 4, action: 1 }], [], push).clock).toBe(4);
-    expect(replayJournal(undefined, [], [], push)).toEqual({ state: [], clock: 0, entries: [] });
+    expect(replayJournal(undefined, [], [], push)).toEqual({ state: [], clock: 0 });
   });
 });

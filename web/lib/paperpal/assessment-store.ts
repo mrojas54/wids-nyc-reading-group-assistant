@@ -53,17 +53,17 @@ export function useAssessmentStore<S, A>(
       for (;;) {
         const baseline = schemas.state.safeParse(legacy());
         const rawCheckpoint = localStorage.getItem(checkpointKey);
-        const parsed = checkpointSchema.safeParse(readSaved(checkpointKey, null));
+        const parsed = checkpointSchema.safeParse(parseSaved(rawCheckpoint));
         const checkpoint = parsed.success ? parsed.data : undefined;
-        const { records, entries, bytes } = scanJournal(
+        const scan = scanJournal(
           localStorage, prefix, checkpointKey, new Set(checkpoint?.covered), parseEntry,
         );
         // Retry if compaction published while we enumerated its deleted actions.
         if (rawCheckpoint !== localStorage.getItem(checkpointKey)) continue;
         const replay = replayJournal(
-          checkpoint, entries, baseline.success ? baseline.data : initial, reduce,
+          checkpoint, scan.entries, baseline.success ? baseline.data : initial, reduce,
         );
-        return { state: replay.state, clock: replay.clock, records, bytes, entries: replay.entries };
+        return { ...scan, ...replay };
       }
     };
     const readCurrent = () => {
@@ -81,14 +81,14 @@ export function useAssessmentStore<S, A>(
       compacting = true;
       void navigator.locks.request(prefix, () => {
         const current = read();
-        if (current.records.length < COMPACT_AFTER && current.bytes < COMPACT_BYTES) return;
+        if (current.recordKeys.length < COMPACT_AFTER && current.bytes < COMPACT_BYTES) return;
         localStorage.setItem(checkpointKey, JSON.stringify({
           revision: crypto.randomUUID(), clock: current.clock,
-          state: current.state, covered: current.records,
+          state: current.state, covered: current.recordKeys,
         }));
         // Publish before deleting, and remove only records included in this
         // checkpoint. A concurrent writer's new key survives regardless of clock.
-        for (const name of current.records) localStorage.removeItem(name);
+        for (const name of current.recordKeys) localStorage.removeItem(name);
         cached = undefined;
         notify();
       }).catch(() => {
