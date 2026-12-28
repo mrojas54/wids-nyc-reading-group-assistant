@@ -2,6 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
+import { replayJournal, scanJournal } from "./assessment-journal";
 
 const CHANGE = "paperpal:assessment-changed";
 const COMPACT_AFTER = 64;
@@ -11,6 +12,11 @@ export const ASSESSMENT_STORAGE_VERSION = "v3";
 export function readSaved<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback; }
   catch { return fallback; }
+}
+
+function parseSaved(raw: string | null): unknown {
+  try { return JSON.parse(raw ?? "null"); }
+  catch { return null; }
 }
 
 export function useAssessmentStore<S, A>(
@@ -38,37 +44,26 @@ export function useAssessmentStore<S, A>(
     const pending: Entry[] = [];
     let compacting = false;
 
+    const parseEntry = (raw: string | null): Entry | undefined => {
+      const result = entrySchema.safeParse(parseSaved(raw));
+      return result.success ? result.data : undefined;
+    };
+
     const read = () => {
       for (;;) {
         const baseline = schemas.state.safeParse(legacy());
         const rawCheckpoint = localStorage.getItem(checkpointKey);
         const parsed = checkpointSchema.safeParse(readSaved(checkpointKey, null));
         const checkpoint = parsed.success ? parsed.data : undefined;
-        const covered = new Set(checkpoint?.covered);
-        const records: string[] = [];
-        const entries: Entry[] = [];
-        let bytes = 0;
-        for (let i = 0; i < localStorage.length; i++) {
-          const name = localStorage.key(i);
-          if (!name?.startsWith(prefix) || name === checkpointKey) continue;
-          records.push(name);
-          const raw = localStorage.getItem(name);
-          bytes += (raw?.length ?? 0) * 2;
-          if (covered.has(name)) continue;
-          const result = entrySchema.safeParse(readSaved(name, null));
-          if (result.success && name === prefix + result.data.id) entries.push(result.data);
-        }
+        const { records, entries, bytes } = scanJournal(
+          localStorage, prefix, checkpointKey, new Set(checkpoint?.covered), parseEntry,
+        );
         // Retry if compaction published while we enumerated its deleted actions.
         if (rawCheckpoint !== localStorage.getItem(checkpointKey)) continue;
-        entries.sort((a, b) => a.clock - b.clock || a.id.localeCompare(b.id));
-        let state = checkpoint?.state ?? entries.find(e => e.base !== undefined)?.base
-          ?? (baseline.success ? baseline.data : initial);
-        for (const entry of entries) {
-          try { state = reduce(state, entry.action); }
-          catch { /* An obsolete action cannot break the page. */ }
-        }
-        return { state, records, bytes, entries,
-          clock: Math.max(checkpoint?.clock ?? 0, entries.at(-1)?.clock ?? 0) };
+        const replay = replayJournal(
+          checkpoint, entries, baseline.success ? baseline.data : initial, reduce,
+        );
+        return { state: replay.state, clock: replay.clock, records, bytes, entries: replay.entries };
       }
     };
     const readCurrent = () => {
